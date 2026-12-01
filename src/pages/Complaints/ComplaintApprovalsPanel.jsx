@@ -178,7 +178,7 @@ export function complaintSteps(complaint, decisions = [], route = null) {
   const coordinatorStep = approvalStep('COORDINATOR', 0, 'Coordinator', 'Not needed');
   const managerStep = dateOnly(approvalStep('MANAGER', 1, 'Waiting for approval', 'No manager found', route && !route.manager ? 'No manager found' : ''), dManager);
   const levelStep = dateOnly(approvalStep('LEVEL', 3, 'Waiting for approval', 'Not needed', route && !route.level ? 'Not needed' : ''), dLevel);
-  const factoryStep = approvalStep('FACTORY', 2, 'Factory team', `Not needed (up to ₹${FACTORY_ABOVE.toLocaleString('en-IN')})`);
+  const factoryStep = approvalStep('FACTORY', 2, 'Factory team', Number(complaint.amount) > FACTORY_ABOVE ? 'Skipped' : `Not needed (up to ₹${FACTORY_ABOVE.toLocaleString('en-IN')})`);
   const accountsStep = approvalStep('ACCOUNTS', 4, 'Accounts team', 'Not needed');
 
   const finalStep = status === 'CLOSED'

@@ -188,6 +188,7 @@ export default function EdpPanel() {
     { key: 'branchName', label: 'Branch' },
     { key: 'requestType', label: 'Type', render: (r) => <TypePill value={r.requestType} /> },
     { key: 'requesterName', label: 'Requester' },
+    { key: 'amountToBeBilled', label: 'Amount to be billed', align: 'right', render: (r) => rupees(r.amountToBeBilled) },
     { key: 'tempCreditAmount', label: 'Proposed limit', align: 'right', render: (r) => rupees(r.tempCreditAmount) },
     { key: 'status', label: 'Status', render: (r) => (
       <div className="flex flex-col items-start gap-1">
