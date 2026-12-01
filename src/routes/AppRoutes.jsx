@@ -39,6 +39,10 @@ const NewClaimPage = lazy(() => import('../pages/Expense/NewClaimPage.jsx'));
 const MyClaimsPage = lazy(() => import('../pages/Expense/MyClaimsPage.jsx'));
 const AdvancesPage = lazy(() => import('../pages/Expense/AdvancesPage.jsx'));
 const TravelRequestsPage = lazy(() => import('../pages/Expense/TravelRequestsPage.jsx'));
+const NewVisitingCardPage = lazy(() => import('../pages/VisitingCard/NewRequisitionPage.jsx'));
+const MyVisitingCardsPage = lazy(() => import('../pages/VisitingCard/MyRequisitionsPage.jsx'));
+const VcApprovalsPage = lazy(() => import('../pages/VisitingCard/VcApprovalsPage.jsx'));
+const VcAdminPage = lazy(() => import('../pages/VisitingCard/VcAdminPage.jsx'));
 const NotificationsPage = lazy(() => import('../pages/Notifications/NotificationsPage.jsx'));
 const ReportsPage = lazy(() => import('../pages/Reports/ReportsPage.jsx'));
 const AuditLogsPage = lazy(() => import('../pages/AuditLogs/AuditLogsPage.jsx'));
@@ -73,6 +77,12 @@ function moduleRoutes() {
     <Route key="expense-claims" path="expense/claims" element={<MyClaimsPage />} />,
     <Route key="expense-advances" path="expense/advances" element={<AdvancesPage />} />,
     <Route key="expense-travel" path="expense/travel" element={<TravelRequestsPage />} />,
+    // Visiting Card: one page per submenu item; "visiting-card" alone opens New Requisition.
+    <Route key="visiting-card" path="visiting-card" element={<Navigate to="new" replace />} />,
+    <Route key="visiting-card-new" path="visiting-card/new" element={<NewVisitingCardPage />} />,
+    <Route key="visiting-card-mine" path="visiting-card/requisitions" element={<MyVisitingCardsPage />} />,
+    <Route key="visiting-card-approvals" path="visiting-card/approvals" element={<VcApprovalsPage />} />,
+    <Route key="visiting-card-admin" path="visiting-card/admin" element={<VcAdminPage />} />,
     <Route key="notifications" path="notifications" element={<NotificationsPage />} />,
     <Route key="reports" path="reports" element={<ReportsPage />} />,
     <Route key="audit-logs" path="audit-logs" element={<AuditLogsPage />} />,

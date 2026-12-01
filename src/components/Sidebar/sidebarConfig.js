@@ -23,6 +23,10 @@ export const SIDEBAR_FEATURES = [
       { key: 'expenseTravel', label: 'Travel Requests', path: 'expense/travel', implemented: true },
     ],
   },
+  // Visiting Card is an assignable feature: the Super Admin gives it to an employee in Users.
+  // A reporting manager with a requisition to approve, and a Visiting Card admin, see it too.
+  // Its submenu is built per person by withVisitingCardPages() below.
+  { key: 'visitingCard', label: 'Visiting Card', path: 'visiting-card', implemented: true },
   { key: 'notifications', label: 'Notifications', path: 'notifications', implemented: true },
   { key: 'reports', label: 'Reports', path: 'reports', implemented: true },
   { key: 'auditLogs', label: 'Audit Logs', path: 'audit-logs', implemented: true },
@@ -101,4 +105,37 @@ export function withComplaintPages(navItems, rights) {
     page.need === 'file' ? rights.canFile : page.need === 'approve' ? rights.canApprove : rights.isSuperAdmin
   ).map((page) => (page.key === 'complaintsApprovals' && rights.pending > 0 ? { ...page, count: rights.pending } : page));
   return navItems.map((item) => (item.key === 'complaints' ? { ...item, children } : item));
+}
+
+// The Visiting Card submenu. `need` says who sees each page: `all` for every
+// person given the Visiting Card feature, `approve` for reporting managers, `admin` for Visiting Card admins
+// (chosen in Users > Employees).
+export const VISITING_CARD_PAGES = [
+  { key: 'vcNew', label: 'New Requisition', path: 'visiting-card/new', implemented: true, need: 'all' },
+  { key: 'vcMine', label: 'Requisition History', path: 'visiting-card/requisitions', implemented: true, need: 'all' },
+  { key: 'vcApprovals', label: 'My Approvals', path: 'visiting-card/approvals', implemented: true, need: 'approve' },
+  { key: 'vcAdmin', label: 'Admin Desk', path: 'visiting-card/admin', implemented: true, need: 'admin' },
+];
+
+// What one person may do in Visiting Card, from vc_access().
+export function visitingCardRights({ isSuperAdmin = false, access = null, canFile = false } = {}) {
+  return {
+    isSuperAdmin,
+    canFile: isSuperAdmin || canFile,
+    isAdmin: isSuperAdmin || Boolean(access?.isAdmin),
+    canApprove: isSuperAdmin || Boolean(access && (access.managerPending > 0 || access.hasManagerHistory)),
+    managerPending: access?.managerPending ?? 0,
+    adminPending: access?.adminPending ?? 0,
+  };
+}
+
+// Gives the Visiting Card item its submenu, with the waiting counts on the approval pages.
+export function withVisitingCardPages(navItems, rights) {
+  const children = VISITING_CARD_PAGES.filter((page) =>
+    page.need === 'all' ? rights.canFile : page.need === 'approve' ? rights.canApprove : rights.isAdmin
+  ).map((page) => {
+    const count = page.key === 'vcApprovals' ? rights.managerPending : page.key === 'vcAdmin' ? rights.adminPending : 0;
+    return count > 0 ? { ...page, count } : page;
+  });
+  return navItems.map((item) => (item.key === 'visitingCard' ? { ...item, children } : item));
 }

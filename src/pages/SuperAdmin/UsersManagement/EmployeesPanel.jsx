@@ -9,6 +9,8 @@ import { TABLE_EMPTY } from '../../../components/common/tableStyles.js';
 import ChangePasswordModal from './ChangePasswordModal.jsx';
 import { EditUserModal, DeleteUserModal } from './UserActionModals.jsx';
 import { PermissionCheckboxes } from './AdminsPanel.jsx';
+import { visitingCardApi } from '../../../api/visitingCardApi.js';
+import { CHECKBOX } from '../../../components/common/formStyles.js';
 
 // Keep in sync with EMPLOYEE_DEFAULT_PASSWORD in
 // supabase/functions/manage-users/index.ts (the server sets it, this only shows it). 
@@ -271,18 +273,31 @@ export default function EmployeesPanel() {
   const [editingId, setEditingId] = useState(null); // Employee whose features row is open
   const [editPermissions, setEditPermissions] = useState([]);
   const [isSavingPermissions, setIsSavingPermissions] = useState(false);
+  // Visiting Card admins (profile ids) and the box state for the open row.
+  const [vcAdminIds, setVcAdminIds] = useState([]);
+  const [editVcAdmin, setEditVcAdmin] = useState(false);
+
+  useEffect(() => {
+    // Before the Visiting Card migration is applied this fails; the box then just starts unticked.
+    visitingCardApi.adminIds().then(setVcAdminIds).catch(() => {});
+  }, []);
 
   const branchName = (id) => branches.find((b) => b.id === id)?.name;
 
   function startEditing(employee) {
     setEditingId(employee.id);
     setEditPermissions(employee.permissions || []);
+    setEditVcAdmin(vcAdminIds.includes(employee.id));
   }
 
   async function saveEditingPermissions() {
     setIsSavingPermissions(true);
     try {
       await usersApi.updatePermissions(editingId, editPermissions);
+      if (editVcAdmin !== vcAdminIds.includes(editingId)) {
+        await visitingCardApi.setAdmin(editingId, editVcAdmin);
+        setVcAdminIds((ids) => (editVcAdmin ? [...ids, editingId] : ids.filter((id) => id !== editingId)));
+      }
       setEditingId(null);
       await loadEmployees();
     } catch (err) {
@@ -567,6 +582,13 @@ export default function EmployeesPanel() {
                             <div className="mt-2 max-w-3xl">
                               <PermissionCheckboxes selected={editPermissions} onChange={setEditPermissions} />
                             </div>
+                            <label className="mt-4 flex max-w-3xl cursor-pointer items-start gap-3 rounded-xl border border-gray-200 bg-white px-4 py-3">
+                              <input type="checkbox" checked={editVcAdmin} onChange={(e) => setEditVcAdmin(e.target.checked)} className={`${CHECKBOX} mt-0.5`} />
+                              <span>
+                                <span className="block text-sm font-semibold text-gray-800">Visiting Card admin</span>
+                                <span className="block text-theme-xs text-gray-500">Receives visiting card requisitions after the reporting manager approves, and orders the card.</span>
+                              </span>
+                            </label>
                             <div className="mt-4 flex gap-2">
                               <Button size="sm" onClick={saveEditingPermissions} isLoading={isSavingPermissions}>
                                 Save

@@ -212,6 +212,17 @@ function ExpenseIcon() {
   );
 }
 
+// Visiting card with a name line and a contact line.
+function VisitingCardIcon() {
+  return (
+    <svg viewBox="0 0 20 20" fill="none" className="h-6 w-6" aria-hidden="true">
+      <rect x="2.5" y="4.5" width="15" height="11" rx="1.8" stroke="currentColor" strokeWidth="1.5" />
+      <circle cx="7" cy="9" r="1.4" stroke="currentColor" strokeWidth="1.3" />
+      <path d="M5 13c.3-1.1 1-1.6 2-1.6s1.7.5 2 1.6M11.5 8.5h3.5M11.5 11.5h2.5" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
+    </svg>
+  );
+}
+
 // Looked up by item.key — see sidebarConfig.js for the canonical key list.
 export const NAV_ICONS = {
   expense: ExpenseIcon,
@@ -227,6 +238,7 @@ export const NAV_ICONS = {
   documents: DocumentsIcon,
   queries: QueriesIcon,
   complaints: ComplaintsIcon,
+  visitingCard: VisitingCardIcon,
   notifications: NotificationsIcon,
   reports: ReportsIcon,
   auditLogs: AuditLogsIcon,

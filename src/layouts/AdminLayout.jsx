@@ -2,8 +2,9 @@ import { useEffect, useState } from 'react';
 import { useAuth } from '../context/AuthContext.jsx';
 import axiosClient from '../api/axiosClient';
 import ConsoleLayout from './ConsoleLayout.jsx';
-import { complaintRights, getSidebarForRole, withComplaintPages } from '../components/Sidebar/sidebarConfig.js';
+import { complaintRights, getSidebarForRole, visitingCardRights, withComplaintPages, withVisitingCardPages } from '../components/Sidebar/sidebarConfig.js';
 import useComplaintAccess from '../pages/Complaints/useComplaintAccess.js';
+import useVisitingCardAccess from '../pages/VisitingCard/useVisitingCardAccess.js';
 
 /**
  * Admin Console -- role-gated on the frontend (UX only) AND, for every API
@@ -23,6 +24,7 @@ export default function AdminLayout() {
   // A manager or accounts member with complaints to approve sees Complaints
   // even without the permission; the submenu then only holds My Approvals.
   const { access: complaintAccess, refresh: refreshComplaintAccess } = useComplaintAccess();
+  const { access: vcAccess, refresh: refreshVcAccess } = useVisitingCardAccess();
   const complaintApprover = Boolean(complaintAccess?.isAccounts || complaintAccess?.isCoordinator || complaintAccess?.pending > 0 || complaintAccess?.hasHistory);
 
   useEffect(() => {
@@ -49,14 +51,20 @@ export default function AdminLayout() {
     access: complaintAccess,
     fallbackCanFile: (user?.permissions ?? []).includes('complaints'),
   });
-  const navItems = withComplaintPages(getSidebarForRole('ADMIN', { permissions, simulatorEnabled }), rights);
+  // Visiting Card shows for people given the feature, and also for a reporting manager
+  // or Visiting Card admin, whose submenu then holds only their own pages.
+  const vcRights = visitingCardRights({ isSuperAdmin: false, access: vcAccess, canFile: (user?.permissions ?? []).includes('visitingCard') });
+  const vcPermissions = (vcRights.canApprove || vcRights.isAdmin) && !(permissions ?? []).includes('visitingCard')
+    ? [...(permissions ?? []), 'visitingCard']
+    : permissions;
+  const navItems = withVisitingCardPages(withComplaintPages(getSidebarForRole('ADMIN', { permissions: vcPermissions, simulatorEnabled }), rights), vcRights);
 
   return (
     <ConsoleLayout
       consoleLabel="ADMIN CONSOLE"
       basePath="/admin"
       navItems={navItems}
-      outletContext={{ simulatorEnabled, complaintAccess, complaintRights: rights, refreshComplaintAccess }}
+      outletContext={{ simulatorEnabled, complaintAccess, complaintRights: rights, refreshComplaintAccess, vcAccess, vcRights, refreshVcAccess }}
     />
   );
 }
