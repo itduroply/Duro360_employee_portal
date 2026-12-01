@@ -29,8 +29,7 @@ const REQUIRED = {
   tempCreditAmount: 'Enter the proposed credit limit.',
   remark: 'Enter a remark.',
 };
-// A Temporary request is for one billing and one payment date. A Permanent
-// request is judged on the dealer's payment record instead.
+
 const TEMPORARY_ONLY = {
   amountToBeBilled: 'Enter the amount to be billed.',
   validUpTo: 'Pick the valid up to date.',
