@@ -174,7 +174,7 @@ export default function ComplaintApprovalSettings() {
           <h3 className="text-base font-semibold text-gray-800">Approval bands</h3>
           <p className="mt-1 text-theme-xs text-gray-500">
             The complaint value is the compensation. After the reporting manager (level 1), the band that holds the value picks the manager level that approves it.
-            A value above ₹50,000 then goes to the factory team before the accounts team.
+            A value above ₹50,000 goes to the factory team first, then to that level approver, then to the accounts team.
           </p>
         </div>
         <div className="custom-scrollbar overflow-x-auto">

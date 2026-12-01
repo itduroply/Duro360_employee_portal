@@ -69,15 +69,6 @@ export const SAMPLE_QUERIES = [
   },
 ];
 
-export const SAMPLE_NOTIFICATIONS = [
-  { id: 'N-64', title: 'October price list is out', audience: 'All Dealers', channel: 'Portal, Email', date: '2026-09-22', by: 'Anita Verma', status: 'Sent' },
-  { id: 'N-63', title: 'Festive Season Booster 2026 is live', audience: 'All Dealers', channel: 'Portal, Email', date: '2026-09-15', by: 'Super Admin', status: 'Sent' },
-  { id: 'N-62', title: 'Plant closed on 2 October', audience: 'All Dealers', channel: 'Portal', date: '2026-09-30', by: 'Super Admin', status: 'Scheduled' },
-  { id: 'N-61', title: 'Overdue reminder – September', audience: 'Selected Dealers', channel: 'Email', date: '2026-09-10', by: 'Rakesh Jain', status: 'Sent' },
-  { id: 'N-60', title: 'Dispatch timing change', audience: 'Dealers in a Zone', channel: 'Portal', date: '2026-09-02', by: 'Anita Verma', status: 'Sent' },
-  { id: 'N-59', title: 'Q3 scheme preview', audience: 'All Dealers', channel: 'Portal', date: '—', by: 'Anita Verma', status: 'Drafts' },
-];
-
 export const SAMPLE_AUDIT_LOGS = [
   { at: '2026-09-24T10:42', user: 'Super Admin', role: 'Super Admin', action: 'Login', details: 'Signed in', ip: '10.12.4.21', kind: 'Logins' },
   { at: '2026-09-24T10:15', user: 'Anita Verma', role: 'Admin', action: 'Shared document', details: 'Price List – October 2026.pdf', ip: '10.12.4.37', kind: 'Admin Actions' },

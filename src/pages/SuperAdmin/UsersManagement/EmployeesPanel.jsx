@@ -11,7 +11,7 @@ import { EditUserModal, DeleteUserModal } from './UserActionModals.jsx';
 import { PermissionCheckboxes } from './AdminsPanel.jsx';
 
 // Keep in sync with EMPLOYEE_DEFAULT_PASSWORD in
-// supabase/functions/manage-users/index.ts (the server sets it, this only shows it).
+// supabase/functions/manage-users/index.ts (the server sets it, this only shows it). 
 const EMPLOYEE_DEFAULT_PASSWORD = 'Duroply@123';
 // Rows drawn at first; "Show more" adds another page so a big sheet stays fast.
 const PAGE_SIZE = 50;

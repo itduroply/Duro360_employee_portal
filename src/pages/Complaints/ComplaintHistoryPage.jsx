@@ -318,7 +318,7 @@ function ComplaintHistory() {
               <DecisionForm
                 complaint={open}
                 onDone={(result) => {
-                  setDecisionNotice(result.emailError ? `${result.message} (Email not sent: ${result.emailError})` : result.message);
+                  setDecisionNotice(result.message);
                   setSelectedId(null);
                   load();
                   refresh();

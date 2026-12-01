@@ -5,6 +5,12 @@ import { supabase } from '../lib/supabaseClient';
 // Lookups and the save go through the database functions in
 // supabase/migrations/20261028120000_add_complaints.sql.
 const BUCKET = 'complaint-docs';
+// The End-Customer guarantee certificate is stored in extra_paths, with this file-name prefix.
+export const CERT_PREFIX = 'guarantee-certificate';
+export const isCertificatePath = (path) => String(path || '').split('/').pop().startsWith(CERT_PREFIX);
+// The termite certificate (End-Customer, borer / termite complaints) is kept in extra_paths too.
+export const TERMITE_PREFIX = 'termite-certificate';
+export const isTermitePath = (path) => String(path || '').split('/').pop().startsWith(TERMITE_PREFIX);
 const COLUMNS =
   'id, complaint_no, origin, dealer_code, dealer_name, branch_name, customer_name, customer_mobile, ' +
   'invoice_no, invoice_date, lines, amount, status, filed_by, filed_by_name, created_at, selling_branch, ' +
@@ -13,9 +19,20 @@ const COLUMNS =
 // Added by migrations 20261124120000_complaint_register_details.sql and 20261124130000_complaint_edit.sql.
 const DETAIL_COLUMNS = ', complaint_date, dealer_mobile, dealer_email, physical_visit, physical_visit_date, manufacturing_factory, version, edited_at, edited_by_name, branch_remarks, factory_response, target_close_date, actual_close_date, cn_number, cn_path, closed_at';
 
-// A complaint value above this goes to the factory team after the level
-// approval. Same figure as complaint_factory_threshold() in the database.
+// A complaint value above this goes to the factory team after the reporting
+// manager and before the level approver. Same figure as complaint_factory_threshold() in the database.
 export const FACTORY_ABOVE = 50000;
+
+// Level 1 rejection criteria. Ticking any one rejects and closes the complaint.
+// The codes are checked again in complaint_decide().
+export const REJECTION_CRITERIA = [
+  { code: 'ONE_SIDE_LAMINATION', label: 'One-side lamination/veneer pasting' },
+  { code: 'OTHER_COMPANY_MATERIAL', label: 'Use of other company material' },
+  { code: 'DEALER_GODOWN_DAMAGE', label: 'Dealer godown handling damage' },
+  { code: 'MINOR_THICKNESS_VARIATION', label: 'Minor thickness variation' },
+  { code: 'MINOR_PINHOLES', label: 'Minor pinholes' },
+  { code: 'MINOR_CORE_GAPS', label: 'Minor core gaps' },
+];
 
 // Every status a complaint can hold. The PENDING ones and CLOSED are the approval flow
 // (migrations 20261127120000 and 20261128120000); APPROVED and the rest are older statuses still on file.
@@ -160,15 +177,21 @@ export const complaintsApi = {
   // Uploads every file to <new id>/, then registers the complaint. A new id is
   // made on every attempt, so a retry never collides with files left by a
   // failed one. Returns the complaint number.
-  async file({ invoiceFile, photoFiles, extraFiles, branchRemarks, factoryResponse, ...complaint }) {
+  async file({ invoiceFile, photoFiles, extraFiles, certificateFile, termiteFile, branchRemarks, factoryResponse, ...complaint }) {
     const id = crypto.randomUUID();
     const invoicePath = `${id}/invoice.${extension(invoiceFile)}`;
     const photoPaths = photoFiles.map((f, i) => `${id}/photo-${i + 1}.${extension(f)}`);
-    const extraPaths = extraFiles.map((f, i) => `${id}/document-${i + 1}.${extension(f)}`);
+    const docPaths = extraFiles.map((f, i) => `${id}/document-${i + 1}.${extension(f)}`);
+    // The guarantee certificate (End-Customer) is kept first in extra_paths.
+    const certPath = certificateFile ? `${id}/${CERT_PREFIX}.${extension(certificateFile)}` : null;
+    const termitePath = termiteFile ? `${id}/${TERMITE_PREFIX}.${extension(termiteFile)}` : null;
+    const extraPaths = [...(certPath ? [certPath] : []), ...(termitePath ? [termitePath] : []), ...docPaths];
     const uploads = [
       [invoicePath, invoiceFile],
       ...photoPaths.map((p, i) => [p, photoFiles[i]]),
-      ...extraPaths.map((p, i) => [p, extraFiles[i]]),
+      ...(certPath ? [[certPath, certificateFile]] : []),
+      ...(termitePath ? [[termitePath, termiteFile]] : []),
+      ...docPaths.map((p, i) => [p, extraFiles[i]]),
     ];
 
     for (const [path, file] of uploads) {
@@ -234,7 +257,7 @@ export const complaintsApi = {
     const paths = [
       ...(complaint.invoice_path ? [[complaint.invoice_path, 'Invoice']] : []),
       ...(complaint.photo_paths ?? []).map((p, i) => [p, `Photo ${i + 1}`]),
-      ...(complaint.extra_paths ?? []).map((p, i) => [p, `Document ${i + 1}`]),
+      ...(complaint.extra_paths ?? []).map((p, i) => [p, isCertificatePath(p) ? 'Guarantee Certificate' : isTermitePath(p) ? 'Termite Certificate' : `Document ${i + 1}`]),
       ...(complaint.cn_path ? [[complaint.cn_path, 'CN copy']] : []),
     ];
     if (paths.length === 0) return [];
@@ -248,8 +271,8 @@ export const complaintsApi = {
   // `version` is the version the approver saw; a complaint edited since is refused.
   // `amount` is the complaint value as the approver left it (the compensation); a changed
   // value is saved and logged. `cnPath` (from uploadCn) is needed to approve at the accounts step.
-  decide: ({ complaintId, decision, reason, version, amount, cnPath, cnNumber }) =>
-    invokeApprovals('decide', { complaintId, decision, reason, version, amount, cnPath, cnNumber }),
+  decide: ({ complaintId, decision, reason, version, amount, cnPath, cnNumber, criteria }) =>
+    invokeApprovals('decide', { complaintId, decision, reason, version, amount, cnPath, cnNumber, criteria }),
   // The accounts team's CN copy, stored in the complaint's folder. Returns the stored path.
   async uploadCn(complaintId, file) {
     const path = `${complaintId}/cn-${Date.now()}.${extension(file)}`;
@@ -311,6 +334,13 @@ export const complaintsApi = {
     fail(error);
     return data;
   },
+  // The dealer's full details for a saved complaint (migration 20261201130000).
+  // Resolves to null when the migration is not applied yet; the screens then show what they have.
+  async dealerDetails(id) {
+    const { data, error } = await supabase.rpc('complaint_dealer_details', { p_complaint: id });
+    if (error) return null;
+    return Array.isArray(data) ? data[0] ?? null : data;
+  },
   // What the signed-in person may edit now: { canEditComplaint, canEditComment, comment }.
   async editRights(id) {
     const { data, error } = await supabase.rpc('complaint_edit_rights', { p_complaint: id });
@@ -335,7 +365,7 @@ export const complaintsApi = {
   },
   // The filer's edit. `invoice`, `photos` and `extras` hold either a stored
   // path (kept as it is) or a File (uploaded to the complaint's folder first).
-  async update({ id, amount, remarks, branchRemarks, factoryResponse, physicalVisit, visitDate, lineDefects, invoice, photos, extras }) {
+  async update({ id, amount, remarks, branchRemarks, factoryResponse, physicalVisit, visitDate, lineDefects, invoice, photos, extras, certificate, termite }) {
     const stamp = Date.now();
     let n = 0;
     const store = async (item, label) => {
@@ -350,6 +380,8 @@ export const complaintsApi = {
     const photoPaths = [];
     for (const f of photos) photoPaths.push(await store(f, 'photo'));
     const extraPaths = [];
+    if (certificate) extraPaths.push(await store(certificate, CERT_PREFIX));
+    if (termite) extraPaths.push(await store(termite, TERMITE_PREFIX));
     for (const f of extras) extraPaths.push(await store(f, 'document'));
 
     const { data, error } = await supabase.rpc('complaint_update', {

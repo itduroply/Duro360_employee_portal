@@ -5,7 +5,7 @@ import Button from '../../components/common/Button.jsx';
 import Modal from '../../components/common/Modal.jsx';
 import DataTable from '../../components/ModulePage/DataTable.jsx';
 import { StatusChip } from '../../components/ModulePage/ModulePage.jsx';
-import { complaintsApi, COMPLAINT_STATUS_LABEL, FACTORY_ABOVE } from '../../api/complaintsApi';
+import { complaintsApi, COMPLAINT_STATUS_LABEL, FACTORY_ABOVE, REJECTION_CRITERIA } from '../../api/complaintsApi';
 import { formatDate, formatDateTime } from '../../utils/format.js';
 import { complaintToPrint, downloadComplaint } from './printComplaint.js';
 import { Req, TextArea, useList } from '../../modules/creditApproval/components.jsx';
@@ -76,12 +76,58 @@ function describeEdit(changes) {
   return out;
 }
 
-function Section({ title, children }) {
+const ICON_PATHS = {
+  status: <path d="M4 12h4l3-7 4 14 3-7h2" />,
+  parties: (
+    <>
+      <circle cx="9" cy="8" r="3.2" />
+      <path d="M3 19c.6-3.2 3-5 6-5s5.4 1.8 6 5" />
+      <path d="M16 5.2a3 3 0 0 1 0 5.6M18 14.3c1.6.7 2.6 2.3 3 4.7" />
+    </>
+  ),
+  invoice: (
+    <>
+      <path d="M6 3h8l4 4v14H6z" />
+      <path d="M14 3v4h4M9 12h6M9 16h6" />
+    </>
+  ),
+  evidence: <path d="M20 11.5l-8 8a5 5 0 0 1-7-7l8.5-8.5a3.3 3.3 0 0 1 4.7 4.7L9.8 17.2a1.7 1.7 0 0 1-2.4-2.4L15 7.2" />,
+  history: <path d="M3 12a9 9 0 1 0 3-6.7M3 4v5h5M12 8v4l3 2" />,
+};
+
+// One block of the complaint as its own card, the same look as the steps of the
+// filing form. `step` and `icon` are optional (the small blocks have only a title).
+function Section({ title, step, icon, hint, children }) {
   return (
-    <section className="mb-5 last:mb-0">
-      <h4 className="mb-2.5 text-theme-xs font-semibold uppercase tracking-[0.08em] text-gray-500">{title}</h4>
-      {children}
+    <section className="mb-5 overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-theme-sm last:mb-0">
+      <header className="flex items-center gap-3 border-b border-gray-100 bg-gray-50/60 px-4 py-3 sm:px-5">
+        {icon && (
+          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-brand-50 text-brand-500">
+            <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              {ICON_PATHS[icon]}
+            </svg>
+          </span>
+        )}
+        <div className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-3">
+          <h4 className="text-theme-sm font-semibold text-gray-800">
+            {step && <span className="mr-1.5 text-gray-400">{step}</span>}
+            {title}
+          </h4>
+          {hint && <p className="hidden text-theme-xs text-gray-500 sm:block">{hint}</p>}
+        </div>
+      </header>
+      <div className="p-4 sm:p-5">{children}</div>
     </section>
+  );
+}
+
+// A label and value tile, as on the filing form.
+function Info({ label, value, className = '' }) {
+  return (
+    <div className={`rounded-xl border border-gray-100 bg-gray-50 px-3.5 py-2 ${className}`}>
+      <p className="text-[11px] font-semibold uppercase tracking-wider text-gray-400">{label}</p>
+      <p className="whitespace-pre-wrap break-words text-theme-sm font-semibold text-gray-800">{value || '—'}</p>
+    </div>
   );
 }
 
@@ -99,7 +145,7 @@ const STEP_STYLE = {
 
 // Where each waiting status sits in the route. Older statuses (REGISTERED and
 // the like) are not in the list and count as not started.
-const STATUS_POSITION = { PENDING_COORDINATOR: 0, PENDING_MANAGER: 1, PENDING_LEVEL: 2, PENDING_FACTORY: 3, PENDING_ACCOUNTS: 4, CLOSED: 5, APPROVED: 5 };
+const STATUS_POSITION = { PENDING_COORDINATOR: 0, PENDING_MANAGER: 1, PENDING_FACTORY: 2, PENDING_LEVEL: 3, PENDING_ACCOUNTS: 4, CLOSED: 5, APPROVED: 5 };
 
 export function complaintSteps(complaint, decisions = [], route = null) {
   const status = complaint.status;
@@ -126,13 +172,13 @@ export function complaintSteps(complaint, decisions = [], route = null) {
   const dManager = decisionOf('MANAGER');
   const dLevel = decisionOf('LEVEL');
   const managerName = dManager?.approver_name || (position === 1 ? complaint.current_approver_name : '') || route?.manager?.name || '';
-  const levelName = dLevel?.approver_name || (position === 2 ? complaint.current_approver_name : '') || route?.level?.name || '';
-  const levelNo = dLevel?.manager_level || (position === 2 ? complaint.manager_level : null) || route?.level?.level || null;
+  const levelName = dLevel?.approver_name || (position === 3 ? complaint.current_approver_name : '') || route?.level?.name || '';
+  const levelNo = dLevel?.manager_level || (position === 3 ? complaint.manager_level : null) || route?.level?.level || null;
 
   const coordinatorStep = approvalStep('COORDINATOR', 0, 'Coordinator', 'Not needed');
   const managerStep = dateOnly(approvalStep('MANAGER', 1, 'Waiting for approval', 'No manager found', route && !route.manager ? 'No manager found' : ''), dManager);
-  const levelStep = dateOnly(approvalStep('LEVEL', 2, 'Waiting for approval', 'Not needed', route && !route.level ? 'Not needed' : ''), dLevel);
-  const factoryStep = approvalStep('FACTORY', 3, 'Factory team', `Not needed (up to ₹${FACTORY_ABOVE.toLocaleString('en-IN')})`);
+  const levelStep = dateOnly(approvalStep('LEVEL', 3, 'Waiting for approval', 'Not needed', route && !route.level ? 'Not needed' : ''), dLevel);
+  const factoryStep = approvalStep('FACTORY', 2, 'Factory team', `Not needed (up to ₹${FACTORY_ABOVE.toLocaleString('en-IN')})`);
   const accountsStep = approvalStep('ACCOUNTS', 4, 'Accounts team', 'Not needed');
 
   const finalStep = status === 'CLOSED'
@@ -145,21 +191,61 @@ export function complaintSteps(complaint, decisions = [], route = null) {
           ? { label: 'Resolved', state: 'done', note: '' }
           : { label: 'Closed', state: 'pending', note: '' };
 
+  // The factory team only sees complaints above the factory limit. Below it the step is
+  // left out, unless the factory already holds or decided this complaint.
+  const factoryNeeded = Number(complaint.amount) > FACTORY_ABOVE || status === 'PENDING_FACTORY' || !!decisionOf('FACTORY');
+
   return [
     { label: 'Filed', state: 'done', note: `${complaint.filed_by_name || '—'} · ${formatDateTime(complaint.created_at)}` },
     { label: 'Coordinator review', ...coordinatorStep },
     { label: withName('Reporting manager', managerName), ...managerStep },
+    ...(factoryNeeded ? [{ label: 'Factory team', ...factoryStep }] : []),
     { label: withName(levelNo ? `Level ${levelNo} approval` : 'Level approval', levelName), ...levelStep },
-    { label: 'Factory team', ...factoryStep },
     { label: 'Accounts (CN)', ...accountsStep },
     finalStep,
   ];
 }
 
+// "Approved by", "Now with" and "Next" above the stepper, read from the steps.
+function RouteSummary({ steps }) {
+  const stepName = (s) => s.label;
+  const approved = steps.filter((s, i) => i > 0 && s.state === 'done' && s.label !== 'Closed' && s.label !== 'Approved' && s.label !== 'Resolved');
+  const current = steps.find((s) => s.state === 'current');
+  const rejected = steps.find((s) => s.state === 'rejected');
+  const next = steps.filter((s) => s.state === 'pending' && s.label !== 'Closed' && !/^No manager|^Not needed/.test(s.note || ''));
+  const nextStep = current ? next[0] : null;
+  const box = 'rounded-xl border px-3.5 py-2';
+  return (
+    <div className="mb-5 grid grid-cols-1 gap-2 sm:grid-cols-3">
+      <div className={`${box} border-success-200 bg-success-50`}>
+        <p className="text-[11px] font-semibold uppercase tracking-wider text-success-700">Approved by</p>
+        <p className="text-theme-sm font-semibold text-gray-800">{approved.length ? approved.map(stepName).join(', ') : 'Nobody yet'}</p>
+      </div>
+      {rejected ? (
+        <div className={`${box} border-error-200 bg-error-50`}>
+          <p className="text-[11px] font-semibold uppercase tracking-wider text-error-700">Rejected at</p>
+          <p className="text-theme-sm font-semibold text-gray-800">{rejected.label}</p>
+        </div>
+      ) : (
+        <div className={`${box} ${current ? 'border-warning-200 bg-warning-50' : 'border-gray-100 bg-gray-50'}`}>
+          <p className={`text-[11px] font-semibold uppercase tracking-wider ${current ? 'text-warning-700' : 'text-gray-400'}`}>Now with</p>
+          <p className="text-theme-sm font-semibold text-gray-800">{current ? current.label : 'Nobody — complete'}</p>
+        </div>
+      )}
+      <div className={`${box} border-gray-100 bg-gray-50`}>
+        <p className="text-[11px] font-semibold uppercase tracking-wider text-gray-400">Goes next to</p>
+        <p className="text-theme-sm font-semibold text-gray-800">{nextStep ? nextStep.label : '—'}</p>
+      </div>
+    </div>
+  );
+}
+
 export function ComplaintStepper({ complaint, decisions, route }) {
   const steps = complaintSteps(complaint, decisions, route);
   return (
-    <ol className="mb-6 grid grid-cols-2 gap-y-4 sm:grid-cols-7 sm:gap-y-0">
+    <>
+    <RouteSummary steps={steps} />
+    <ol className={`grid grid-cols-2 gap-y-4 sm:gap-y-0 ${steps.length === 6 ? 'sm:grid-cols-6' : 'sm:grid-cols-7'}`}>
       {steps.map((step, i) => {
         const style = STEP_STYLE[step.state];
         const mark = step.state === 'done' ? '✓' : step.state === 'rejected' ? '✕' : String(i + 1);
@@ -178,6 +264,7 @@ export function ComplaintStepper({ complaint, decisions, route }) {
         );
       })}
     </ol>
+    </>
   );
 }
 
@@ -235,6 +322,7 @@ export function ComplaintDetails({ complaint, onChanged, onStage }) {
   const [commentBusy, setCommentBusy] = useState(false);
   const [commentError, setCommentError] = useState('');
   const [editNotice, setEditNotice] = useState('');
+  const [dealerInfo, setDealerInfo] = useState(null);
   const [downloadError, setDownloadError] = useState('');
   const [downloading, setDownloading] = useState(false);
   async function download() {
@@ -243,7 +331,7 @@ export function ComplaintDetails({ complaint, onChanged, onStage }) {
     try {
       // The zone belongs to the selling branch; it is not saved on the complaint.
       const zone = await complaintsApi.branches().then((b) => b.find((x) => x.name === (complaint.selling_branch || complaint.branch_name))?.zone).catch(() => '');
-      await downloadComplaint(complaintToPrint(complaint, COMPLAINT_STATUS_LABEL[complaint.status] || complaint.status, { decisions, zone }));
+      await downloadComplaint(complaintToPrint(complaint, COMPLAINT_STATUS_LABEL[complaint.status] || complaint.status, { decisions, zone, dealer: dealerInfo, steps: complaintSteps(complaint, decisions, route) }));
     } catch {
       setDownloadError('Could not create the PDF. Please try again.');
     } finally {
@@ -266,6 +354,7 @@ export function ComplaintDetails({ complaint, onChanged, onStage }) {
       })
       .catch(() => !cancelled && setRights(null));
     complaintsApi.editLog(complaint.id).then((list) => !cancelled && setEditLog(list)).catch(() => {});
+    complaintsApi.dealerDetails(complaint.id).then((d) => !cancelled && setDealerInfo(d)).catch(() => {});
     return () => {
       cancelled = true;
     };
@@ -355,11 +444,13 @@ export function ComplaintDetails({ complaint, onChanged, onStage }) {
           Edited {formatDateTime(complaint.edited_at)} by {complaint.edited_by_name || '—'} (version {complaint.version}).
         </p>
       )}
-      <ComplaintStepper complaint={complaint} decisions={decisions} route={route} />
-      {stageLabel && <Alert variant="info" className="mb-5">{stageLabel}</Alert>}
-      {complaint.status === 'REJECTED' && complaint.rejection_reason && (
-        <Alert variant="error" className="mb-5">Rejected: {complaint.rejection_reason}</Alert>
-      )}
+      <Section title="Approval status" icon="status" hint="Who approved, who holds it now and who is next">
+        <ComplaintStepper complaint={complaint} decisions={decisions} route={route} />
+        {stageLabel && <Alert variant="info" className="mt-5">{stageLabel}</Alert>}
+        {complaint.status === 'REJECTED' && complaint.rejection_reason && (
+          <Alert variant="error" className="mt-5">Rejected: {complaint.rejection_reason}</Alert>
+        )}
+      </Section>
 
       {decisions.length > 0 && (
         <Section title="Decisions">
@@ -411,24 +502,36 @@ export function ComplaintDetails({ complaint, onChanged, onStage }) {
         </Section>
       )}
 
-      <Section title="Dealer and invoice">
-        <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
-          <Item label="Complaint date" value={formatDate(complaint.complaint_date || complaint.created_at)} />
-          <Item label="Dealer" value={`${complaint.dealer_name} (${complaint.dealer_code})`} />
-          <Item label="Dealer mobile" value={complaint.dealer_mobile} />
-          <Item label="Dealer email" value={complaint.dealer_email} />
-          <Item label="Selling branch" value={complaint.selling_branch || complaint.branch_name} />
-          <Item label="Origin" value={complaint.origin === 'END_CUSTOMER' ? 'End-Customer' : 'Dealer'} />
-          <Item label="Physical visit" value={complaint.physical_visit ? `Yes${complaint.physical_visit_date ? ` · ${formatDate(complaint.physical_visit_date)}` : ''}` : 'No'} />
-          <Item label="Invoice" value={`${complaint.invoice_no}${complaint.invoice_date ? ` · ${formatDate(complaint.invoice_date)}` : ''}`} />
-          <Item label="Manufacturing factory" value={complaint.manufacturing_factory} />
-          {complaint.origin === 'END_CUSTOMER' && <Item label="Customer" value={`${complaint.customer_name || '—'} · ${complaint.customer_mobile || '—'}`} />}
-          <Item label="Complaint amount" value={formatRupees(complaint.amount)} />
-          {complaint.cn_number && <Item label="CN number" value={complaint.cn_number} />}
+      <Section step="A" icon="parties" title="Origination & dealer">
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4">
+          <Info label="Origination" value={complaint.origin === 'END_CUSTOMER' ? 'End-Customer' : 'Dealer'} />
+          <Info label="Selling branch" value={complaint.selling_branch || complaint.branch_name} />
+          <Info label="Dealer" value={`${complaint.dealer_name} (${complaint.dealer_code})`} className="sm:col-span-2" />
+          <Info label="Complaint date" value={formatDate(complaint.complaint_date || complaint.created_at)} />
+          <Info label="Dealer mobile" value={complaint.dealer_mobile} />
+          <Info label="Dealer email" value={complaint.dealer_email} />
+          <Info label="Physical visit" value={complaint.physical_visit ? `Yes${complaint.physical_visit_date ? ` · ${formatDate(complaint.physical_visit_date)}` : ''}` : 'No'} />
+          {complaint.origin === 'END_CUSTOMER' && <Info label="Customer name" value={complaint.customer_name} />}
+          {complaint.origin === 'END_CUSTOMER' && <Info label="Customer mobile" value={complaint.customer_mobile} />}
+          <Info label="Factory response" value={FACTORY_RESPONSE[complaint.factory_response]} />
+          <Info label="Dealer code" value={complaint.dealer_code} />
+          <Info label="Zone" value={dealerInfo?.zone} />
+          <Info label="Market" value={dealerInfo?.market_name} />
+          <Info label="City" value={dealerInfo?.city} />
+          <Info label="State" value={dealerInfo?.state} />
+          <Info label="Customer group" value={dealerInfo?.customer_group} />
+          <Info label="Salesman" value={dealerInfo?.salesman} />
         </div>
       </Section>
 
-      <Section title="Products">
+      <Section step="B" icon="invoice" title="Invoice & product lines">
+        <div className="mb-4 grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4">
+          <Info label="Invoice number" value={complaint.invoice_no} />
+          <Info label="Invoice date" value={complaint.invoice_date ? formatDate(complaint.invoice_date) : ''} />
+          <Info label="Manufacturing factory" value={/trading/i.test(complaint.manufacturing_factory || '') ? '' : complaint.manufacturing_factory} />
+          <Info label="Complaint amount" value={formatRupees(complaint.amount)} />
+          {complaint.cn_number && <Info label="CN number" value={complaint.cn_number} />}
+        </div>
         <div className="custom-scrollbar overflow-x-auto rounded-xl border border-gray-200">
           <table className="w-full text-left text-theme-sm">
             <thead className="bg-gray-50 text-theme-xs text-gray-500">
@@ -443,7 +546,7 @@ export function ComplaintDetails({ complaint, onChanged, onStage }) {
                 <th className="px-3 py-2 font-medium">Secondary Nature</th>
               </tr>
             </thead>
-            <tbody>
+            <tbody className="divide-y divide-gray-100">
               {lines.map((l, i) => (
                 <tr key={i} className="text-gray-800">
                   <td className="px-3 py-2">{l.item_name || '—'}</td>
@@ -461,19 +564,15 @@ export function ComplaintDetails({ complaint, onChanged, onStage }) {
         </div>
       </Section>
 
-      <Section title="Details">
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+      <Section step="C" icon="evidence" title="Evidence & remarks">
+        <div className="mb-4 grid grid-cols-1 gap-2 sm:grid-cols-2">
           {/* The filing form no longer asks for this. Show it only on older complaints that have it. */}
-          {complaint.installation_context && <Item label="Installation" value={complaint.installation_context} />}
-          <Item label="Dealer / Customer Remarks" value={complaint.remarks} />
-          <Item label="Branch Remarks" value={complaint.branch_remarks} />
-          <Item label="Target Close Date" value={complaint.target_close_date ? formatDate(complaint.target_close_date) : ''} />
-          <Item label="Actual Close Date" value={complaint.actual_close_date ? formatDate(complaint.actual_close_date) : ''} />
-          <Item label="Factory Response" value={FACTORY_RESPONSE[complaint.factory_response]} />
+          {complaint.installation_context && <Info label="Installation" value={complaint.installation_context} className="sm:col-span-2" />}
+          <Info label="Dealer / Customer remarks" value={complaint.remarks} />
+          <Info label="Branch remarks" value={complaint.branch_remarks} />
+          <Info label="Target close date" value={complaint.target_close_date ? formatDate(complaint.target_close_date) : ''} />
+          <Info label="Actual close date" value={complaint.actual_close_date ? formatDate(complaint.actual_close_date) : ''} />
         </div>
-      </Section>
-
-      <Section title="Files">
         {files.length === 0 ? (
           <p className="text-theme-sm text-gray-500">Loading files…</p>
         ) : (
@@ -526,27 +625,45 @@ export function DecisionForm({ complaint, onDone }) {
   const [cnNumber, setCnNumber] = useState('');
   const [cnFile, setCnFile] = useState(null);
   const [bands, setBands] = useState([]);
+  // Level 1 rejection criteria. Any one ticked means the complaint is rejected and closed.
+  const [criteria, setCriteria] = useState([]);
+  const hasCriteria = manager && criteria.length > 0;
 
   useEffect(() => {
-    if (manager) complaintsApi.bands().then(setBands).catch(() => setBands([]));
-  }, [manager]);
+    if (manager || factory) complaintsApi.bands().then(setBands).catch(() => setBands([]));
+  }, [manager, factory]);
+
+  function toggleCriterion(code) {
+    setCriteria((prev) => {
+      const next = prev.includes(code) ? prev.filter((c) => c !== code) : [...prev, code];
+      if (next.length > 0) setDecision('REJECTED');
+      return next;
+    });
+    setError('');
+  }
 
   const valueNumber = Number(value);
   const changed = valueNumber > 0 && valueNumber !== Number(complaint.amount);
-  const needLevel = manager && valueNumber > 0 ? levelFor(bands, valueNumber) : null;
+  const needLevel = (manager || factory) && valueNumber > 0 ? levelFor(bands, valueNumber) : null;
   // Where the complaint goes next, from the value now in the box.
   const route = !(valueNumber > 0)
     ? ''
     : manager
       ? needLevel === null
         ? bands.length ? 'No approval band covers this value. Ask a Super Admin to set the bands.' : ''
-        : `Next: level ${needLevel} approval, then ${valueNumber > FACTORY_ABOVE ? 'the factory team, then ' : ''}the accounts team.`
-      : status === 'PENDING_LEVEL'
-        ? `Next: ${valueNumber > FACTORY_ABOVE ? 'the factory team, then ' : ''}the accounts team.`
-        : '';
+        : valueNumber > FACTORY_ABOVE
+          ? `Next: the factory team, then level ${needLevel} approval, then the accounts team.`
+          : `Next: level ${needLevel} approval, then the accounts team.`
+      : factory
+        ? needLevel === null
+          ? ''
+          : `Next: level ${needLevel} approval, then the accounts team.`
+        : status === 'PENDING_LEVEL'
+          ? 'Next: the accounts team.'
+          : '';
 
   async function run() {
-    const approving = decision === 'APPROVED';
+    const approving = decision === 'APPROVED' && !hasCriteria;
     if (!text.trim()) {
       setError(approving ? 'A remark is needed to approve.' : 'A reason is needed to reject.');
       return;
@@ -575,6 +692,7 @@ export function DecisionForm({ complaint, onDone }) {
         amount: approving && !coordinator ? valueNumber : undefined,
         cnPath,
         cnNumber: approving && accounts ? cnNumber : undefined,
+        criteria: hasCriteria ? criteria : undefined,
       });
       onDone(result);
     } catch (err) {
@@ -591,11 +709,12 @@ export function DecisionForm({ complaint, onDone }) {
           <button
             key={key}
             type="button"
+            disabled={hasCriteria && key === 'APPROVED'}
             onClick={() => {
               setDecision(key);
               setError('');
             }}
-            className={`rounded-lg px-4 py-2 text-theme-sm font-medium transition-colors ${
+            className={`rounded-lg px-4 py-2 text-theme-sm font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
               decision === key ? 'bg-brand-500 text-white shadow-theme-xs' : 'bg-white text-gray-700 ring-1 ring-inset ring-gray-300 hover:bg-gray-50'
             }`}
           >
@@ -637,6 +756,37 @@ export function DecisionForm({ complaint, onDone }) {
             <input id="complaint-cn-number" className={INPUT} value={cnNumber} maxLength={100} onChange={(e) => setCnNumber(e.target.value)} placeholder="Optional" />
           </div>
         </div>
+      )}
+      {manager && (
+        <fieldset className="mb-4 rounded-xl border border-gray-200 bg-white p-4">
+          <legend className="px-1 text-theme-sm font-semibold text-gray-800">Rejection criteria</legend>
+          <p className="mb-3 text-theme-xs text-gray-500">
+            Tick a criterion if the complaint falls under it. Any one ticked rejects the complaint and closes it. Leave all unticked to approve.
+          </p>
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+            {REJECTION_CRITERIA.map((item, i) => (
+              <label
+                key={item.code}
+                className={`flex cursor-pointer items-start gap-3 rounded-lg border px-3 py-2 text-theme-sm transition-colors ${
+                  criteria.includes(item.code) ? 'border-error-300 bg-error-50 text-error-700' : 'border-gray-200 text-gray-700 hover:bg-gray-50'
+                }`}
+              >
+                <input
+                  type="checkbox"
+                  className="mt-0.5 h-4 w-4 shrink-0"
+                  checked={criteria.includes(item.code)}
+                  onChange={() => toggleCriterion(item.code)}
+                />
+                <span><span className="mr-1 font-semibold">{i + 1}.</span>{item.label}</span>
+              </label>
+            ))}
+          </div>
+          {hasCriteria && (
+            <p className="mt-3 text-theme-xs font-medium text-error-600">
+              This complaint will be rejected and closed. The filer sees the criteria and your reason.
+            </p>
+          )}
+        </fieldset>
       )}
       <TextArea
         id="complaint-decision-text"
@@ -834,7 +984,7 @@ export default function ComplaintApprovalsPanel({ onChanged }) {
             <DecisionForm
               complaint={open}
               onDone={(result) => {
-                setNotice(result.emailError ? `${result.message} (Email not sent: ${result.emailError})` : result.message);
+                setNotice(result.message);
                 setSelected(null);
                 inbox.reload(true);
                 history.reload(true);

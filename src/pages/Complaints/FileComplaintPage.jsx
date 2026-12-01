@@ -8,12 +8,14 @@ import Alert from '../../components/common/Alert.jsx';
 import Modal from '../../components/common/Modal.jsx';
 import { CloseIcon } from '../../components/common/icons.jsx';
 import { HINT_ERROR, INPUT, INPUT_ERROR, INPUT_OK, LABEL } from '../../components/common/formStyles.js';
-import { complaintsApi } from '../../api/complaintsApi';
-import { formatDate } from '../../utils/format.js';
+import { complaintsApi, isCertificatePath, isTermitePath } from '../../api/complaintsApi';
+import { addDays, formatDate } from '../../utils/format.js';
 import ComplaintGate, { useComplaintRights } from './ComplaintGate.jsx';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { downloadComplaint } from './printComplaint.js';
 
+// The complaint should close within 30 days of its date.
+export const CLOSE_WITHIN_DAYS = 30;
 const MAX_FILE_BYTES = 10 * 1024 * 1024; // matches the complaint-docs bucket limit
 const EMPTY_FORM = {
   origin: 'DEALER', sellingBranch: '', dealerCode: '', customerName: '', customerMobile: '', invoiceNo: '',
@@ -69,7 +71,9 @@ function formFromComplaint(c) {
     },
     invoiceFile: c.invoice_path ? [storedFile(c.invoice_path)] : [],
     photos: (c.photo_paths ?? []).map(storedFile),
-    extras: (c.extra_paths ?? []).map(storedFile),
+    certificate: (c.extra_paths ?? []).filter(isCertificatePath).map(storedFile),
+    termite: (c.extra_paths ?? []).filter(isTermitePath).map(storedFile),
+    extras: (c.extra_paths ?? []).filter((p) => !isCertificatePath(p) && !isTermitePath(p)).map(storedFile),
     // Stand-ins for the lookups, so the locked selects still show the saved choice.
     branch: { name: c.selling_branch || c.branch_name || '' },
     dealer: { customer_code: c.dealer_code, customer_name: c.dealer_name, mobile_no: c.dealer_mobile, email: c.dealer_email },
@@ -85,6 +89,7 @@ export const OTHER = 'Other';
 export const natureText = (nature, other) => (nature === OTHER ? `${OTHER}: ${String(other ?? '').trim()}` : nature || '');
 
 // Nature of complaint, picked per product line (primary is required, secondary optional).
+export const TERMITE_NATURE = 'Borer / Termite Attack';
 export const NATURES = [
   'Delamination',
   'Borer / Termite Attack',
@@ -192,7 +197,7 @@ function fileSize(bytes) {
 
 // A dashed drop zone. Shows the chosen files below it, each with a remove
 // button. `multiple` zones keep adding files; single zones replace.
-export function FileDrop({ id, label, title, hint, accept, multiple = false, maxFiles, files, onChange, error, onReject }) {
+export function FileDrop({ id, label, title, hint, accept, multiple = false, maxFiles, files, onChange, error, onReject, readOnly = false, urls }) {
   const inputRef = useRef(null);
   const [isOver, setIsOver] = useState(false);
 
@@ -215,6 +220,7 @@ export function FileDrop({ id, label, title, hint, accept, multiple = false, max
       <p className={LABEL} id={`${id}-label`}>
         {label}
       </p>
+      {!readOnly && (
       <button
         type="button"
         id={id}
@@ -242,6 +248,7 @@ export function FileDrop({ id, label, title, hint, accept, multiple = false, max
           <span className="block text-theme-xs text-gray-500">{hint}</span>
         </span>
       </button>
+      )}
       <input
         ref={inputRef}
         type="file"
@@ -258,8 +265,13 @@ export function FileDrop({ id, label, title, hint, accept, multiple = false, max
         <ul className="mt-2 flex flex-col gap-1.5">
           {files.map((f, i) => (
             <li key={`${f.name}-${i}`} className="flex items-center gap-3 rounded-lg border border-gray-200 bg-white px-3 py-2">
-              <span className="min-w-0 flex-1 truncate text-theme-sm text-gray-700">{f.name}</span>
+              {readOnly && urls?.[f.path] ? (
+                <a href={urls[f.path]} target="_blank" rel="noopener noreferrer" className="min-w-0 flex-1 truncate text-theme-sm font-medium text-brand-600 hover:underline">{f.name}</a>
+              ) : (
+                <span className="min-w-0 flex-1 truncate text-theme-sm text-gray-700">{f.name}</span>
+              )}
               {f.size != null && <span className="shrink-0 text-theme-xs text-gray-400">{fileSize(f.size)}</span>}
+              {!readOnly && (
               <button
                 type="button"
                 onClick={() => onChange(files.filter((_, j) => j !== i))}
@@ -270,6 +282,7 @@ export function FileDrop({ id, label, title, hint, accept, multiple = false, max
                   <CloseIcon />
                 </span>
               </button>
+              )}
             </li>
           ))}
         </ul>
@@ -331,7 +344,7 @@ function InfoCard({ label, value }) {
 
 // Product lines of the chosen invoice: one row per item + thickness + size,
 // with the defective quantity and nature of complaint for each line.
-function InvoiceLines({ invoiceNo, lines, isLoading, error, defects, onChange, lineErrors }) {
+function InvoiceLines({ invoiceNo, lines, isLoading, error, defects, onChange, lineErrors, lockNature = false }) {
   if (!invoiceNo) {
     return (
       <div className="flex items-center justify-center gap-2 rounded-xl border border-dashed border-gray-200 px-4 py-5 text-center text-theme-sm text-gray-500">
@@ -423,6 +436,7 @@ function InvoiceLines({ invoiceNo, lines, isLoading, error, defects, onChange, l
                       value={d.primary ?? ''}
                       onChange={(e) => onChange(l.line_key, { primary: e.target.value })}
                       aria-label={`Primary nature for ${l.item_name}`}
+                      disabled={lockNature}
                       className={err.primary ? '!border-error-300' : ''}
                     >
                       {natureOptions}
@@ -436,6 +450,7 @@ function InvoiceLines({ invoiceNo, lines, isLoading, error, defects, onChange, l
                           value={d.primaryOther ?? ''}
                           onChange={(e) => onChange(l.line_key, { primaryOther: e.target.value })}
                           aria-label={`Other primary reason for ${l.item_name}`}
+                          disabled={lockNature}
                           className={`${INPUT} ${err.primaryOther ? INPUT_ERROR : INPUT_OK} mt-2 h-auto min-h-16 resize-y py-2`}
                         />
                         {err.primaryOther && <p className={HINT_ERROR}>{err.primaryOther}</p>}
@@ -447,6 +462,7 @@ function InvoiceLines({ invoiceNo, lines, isLoading, error, defects, onChange, l
                       value={d.secondary ?? ''}
                       onChange={(e) => onChange(l.line_key, { secondary: e.target.value })}
                       aria-label={`Secondary nature for ${l.item_name}`}
+                      disabled={lockNature}
                     >
                       {natureOptions}
                     </Select>
@@ -458,6 +474,7 @@ function InvoiceLines({ invoiceNo, lines, isLoading, error, defects, onChange, l
                           value={d.secondaryOther ?? ''}
                           onChange={(e) => onChange(l.line_key, { secondaryOther: e.target.value })}
                           aria-label={`Other secondary reason for ${l.item_name}`}
+                          disabled={lockNature}
                           className={`${INPUT} ${err.secondaryOther ? INPUT_ERROR : INPUT_OK} mt-2 h-auto min-h-16 resize-y py-2`}
                         />
                         {err.secondaryOther && <p className={HINT_ERROR}>{err.secondaryOther}</p>}
@@ -486,12 +503,17 @@ function FileComplaintForm({ onReset }) {
   // Only what the filer may still change stays open; the rest is locked.
   const { id: editId } = useParams();
   const isEdit = Boolean(editId);
-  const [editState, setEditState] = useState({ loading: isEdit, error: '', complaintNo: '', complaintDate: '' });
+  const [editState, setEditState] = useState({ loading: isEdit, error: '', complaintNo: '', complaintDate: '', targetCloseDate: '', actualCloseDate: '' });
   // The Coordinator has no history page; they go back to My Approvals.
-  const { rights: pageRights } = useComplaintRights();
+  const { rights: pageRights, access: pageAccess } = useComplaintRights();
   const backPage = pageRights.canFile ? 'history' : 'approvals';
   const backLabel = pageRights.canFile ? 'Complaint History' : 'My Approvals';
   const toHistory = (state) => navigate(`${isEdit ? '../..' : '..'}/${backPage}`, { relative: 'path', state });
+  // The Coordinator edits only the complaint amount and the defective quantity. Everything
+  // else is shown but locked. The filer keeps the wider edit.
+  const [filedBy, setFiledBy] = useState('');
+  const coordinatorEdit = isEdit && Boolean(pageAccess?.isCoordinator) && Boolean(filedBy) && filedBy !== user?.id;
+  const [fileUrls, setFileUrls] = useState({});
   const [done, setDone] = useState(null); // set once the complaint is saved: drives the success dialog
   const [downloadError, setDownloadError] = useState('');
   const [downloading, setDownloading] = useState(false);
@@ -510,6 +532,8 @@ function FileComplaintForm({ onReset }) {
   const [invoiceFile, setInvoiceFile] = useState([]);
   const [photos, setPhotos] = useState([]);
   const [extras, setExtras] = useState([]);
+  const [certificate, setCertificate] = useState([]);
+  const [termite, setTermite] = useState([]);
   const [errors, setErrors] = useState({});
   const [submitError, setSubmitError] = useState('');
   const [isSaving, setIsSaving] = useState(false);
@@ -538,6 +562,8 @@ function FileComplaintForm({ onReset }) {
     setInvoiceFile([]);
     setPhotos([]);
     setExtras([]);
+    setCertificate([]);
+    setTermite([]);
     setErrors({});
     setSubmitError('');
   }
@@ -557,10 +583,13 @@ function FileComplaintForm({ onReset }) {
             throw new Error('This complaint can no longer be edited. It is locked once an approver has decided on it.');
           }
           const saved = formFromComplaint(row);
+          setFiledBy(row.filed_by || '');
           setForm(saved.form);
           setInvoiceFile(saved.invoiceFile);
           setPhotos(saved.photos);
           setExtras(saved.extras);
+          setCertificate(saved.certificate);
+          setTermite(saved.termite);
           setBranches([saved.branch]);
           setDealers([saved.dealer]);
           setInvoices([saved.invoice]);
@@ -571,6 +600,8 @@ function FileComplaintForm({ onReset }) {
             error: '',
             complaintNo: row.complaint_no,
             complaintDate: row.complaint_date || new Date(row.created_at).toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' }),
+            targetCloseDate: row.target_close_date || '',
+            actualCloseDate: row.actual_close_date || '',
           });
           // Zone and billing branch are not saved on the complaint. Read them
           // from the same lookups the filing form uses; the form works without them.
@@ -580,6 +611,14 @@ function FileComplaintForm({ onReset }) {
               const hit = list.find((b) => b.name === saved.branch.name);
               if (!cancelled && hit) setBranches([{ ...saved.branch, ...hit }]);
             })
+            .catch(() => {});
+          complaintsApi
+            .fileLinks(row)
+            .then((list) => !cancelled && setFileUrls(Object.fromEntries(list.map((f) => [f.path, f.url]))))
+            .catch(() => {});
+          complaintsApi
+            .dealerDetails(editId)
+            .then((d) => !cancelled && d && setDealers([{ ...saved.dealer, ...Object.fromEntries(Object.entries(d).filter(([, v]) => v != null && v !== '')) }]))
             .catch(() => {});
           complaintsApi
             .invoices(row.dealer_code)
@@ -598,6 +637,8 @@ function FileComplaintForm({ onReset }) {
     setInvoiceFile([]);
     setPhotos([]);
     setExtras([]);
+    setCertificate([]);
+    setTermite([]);
     setErrors({});
     setSubmitError('');
     setDealers([]);
@@ -684,6 +725,7 @@ function FileComplaintForm({ onReset }) {
   const isEndCustomer = form.origin === 'END_CUSTOMER';
   const today = todayIso();
   const complaintDate = isEdit ? editState.complaintDate : today;
+  const targetCloseDate = isEdit && editState.targetCloseDate ? editState.targetCloseDate : complaintDate ? addDays(complaintDate, CLOSE_WITHIN_DAYS) : '';
   // A trading invoice has no factory: leave the field blank.
   const rawFactory = invoice?.manufacturing_factory || '';
   const factory = /trading/i.test(rawFactory) ? '' : rawFactory;
@@ -695,6 +737,8 @@ function FileComplaintForm({ onReset }) {
 
   // Lines with a defective quantity are the ones the complaint is about.
   const involvedLines = useMemo(() => lines.filter((l) => Number(defects[l.line_key]?.qty) > 0), [lines, defects]);
+  // An End-Customer complaint with borer / termite as the primary or secondary nature needs a termite certificate.
+  const needsTermite = isEndCustomer && involvedLines.some((l) => [defects[l.line_key]?.primary, defects[l.line_key]?.secondary].includes(TERMITE_NATURE));
 
   function validate() {
     const e = {};
@@ -732,6 +776,9 @@ function FileComplaintForm({ onReset }) {
     if (!(Number(form.amount) > 0)) e.amount = 'Enter the complaint amount.';
     if (invoiceFile.length === 0) e.invoiceFile = 'Attach the invoice copy (Duro).';
     if (photos.length === 0) e.photos = 'Attach at least one site photograph.';
+    // Older End-Customer complaints have no certificate, so only a new filing needs one.
+    if (isEndCustomer && !isEdit && certificate.length === 0) e.certificate = 'Attach the guarantee certificate.';
+    if (needsTermite && termite.length === 0) e.termite = 'Attach the termite certificate. Borer / termite is chosen as a nature of complaint.';
     return e;
   }
 
@@ -754,7 +801,7 @@ function FileComplaintForm({ onReset }) {
           amount: Number(form.amount),
           remarks: form.remarks.trim(),
           branchRemarks: form.branchRemarks.trim(),
-          factoryResponse: form.factoryResponse,
+          factoryResponse: factory ? form.factoryResponse : '',
           physicalVisit: form.physicalVisit === 'YES',
           visitDate: form.visitDate,
           lineDefects: lines.map((l, idx) => ({
@@ -766,9 +813,9 @@ function FileComplaintForm({ onReset }) {
           invoice: invoiceFile[0].path ?? invoiceFile[0],
           photos: photos.map((f) => f.path ?? f),
           extras: extras.map((f) => f.path ?? f),
+          certificate: isEndCustomer && certificate[0] ? certificate[0].path ?? certificate[0] : null,
+          termite: needsTermite && termite[0] ? termite[0].path ?? termite[0] : null,
         });
-        // A new approver has not heard of this complaint yet: mail them (best effort).
-        if (result?.rerouted) complaintsApi.notifyFiled(result.complaintNo).catch(() => {});
         toHistory({
           notice: !result?.changed
             ? 'Nothing changed.'
@@ -805,19 +852,20 @@ function FileComplaintForm({ onReset }) {
         installation_context: form.installationContext,
         remarks: form.remarks,
         branchRemarks: form.branchRemarks,
-        factoryResponse: form.factoryResponse,
+        factoryResponse: factory ? form.factoryResponse : '',
         invoiceFile: invoiceFile[0],
         photoFiles: photos,
         extraFiles: extras,
+        certificateFile: isEndCustomer ? certificate[0] : null,
+        termiteFile: needsTermite ? termite[0] : null,
       });
-      // The complaint is saved and routed. Only the mail can still fail.
+      // The complaint is saved and routed. The look-up only names who it waits on.
       let message = 'It is with the approver now.';
       try {
         const sent = await complaintsApi.notifyFiled(complaintNo);
         if (sent.waitingOn) message = `Sent to ${sent.waitingOn} for approval.`;
-        if (sent.emailError) message += ` Email not sent: ${sent.emailError}`;
       } catch {
-        message = 'It is with the approver now. The email could not be sent.';
+        // Keep the default message.
       }
       if (branchRemarksError) message += ` Branch remarks not saved: ${branchRemarksError}`;
       // Keep a copy of what was filed, for the success dialog and the print.
@@ -825,6 +873,7 @@ function FileComplaintForm({ onReset }) {
         complaintNo,
         message,
         complaintDate,
+        targetCloseDate,
         originLabel: ORIGINS.find((o) => o.value === form.origin)?.title,
         isEndCustomer,
         customerName: form.customerName.trim(),
@@ -836,6 +885,12 @@ function FileComplaintForm({ onReset }) {
         dealerCode,
         dealerMobile: dealer?.mobile_no || '',
         dealerEmail: dealer?.email || '',
+        dealerMarket: dealer?.market_name || '',
+        dealerCity: dealer?.city || '',
+        dealerState: dealer?.state || '',
+        dealerGroup: dealer?.customer_group || '',
+        dealerSalesman: dealer?.salesman || '',
+        dealerZone: dealer?.zone || '',
         physicalVisit: form.physicalVisit === 'YES',
         visitDate: form.visitDate,
         invoiceNo: form.invoiceNo,
@@ -852,6 +907,8 @@ function FileComplaintForm({ onReset }) {
         invoiceFileName: invoiceFile[0]?.name || '',
         photoNames: photos.map((f) => f.name),
         extraNames: extras.map((f) => f.name),
+        certificateName: isEndCustomer ? certificate[0]?.name || '' : '',
+        termiteName: needsTermite ? termite[0]?.name || '' : '',
         installation: form.installationContext.trim(),
         filedAt: '',
         status: 'Registered',
@@ -878,7 +935,7 @@ function FileComplaintForm({ onReset }) {
   const steps = [
     { id: 'step-parties', letter: 'A', title: 'Dealer', done: partiesDone },
     { id: 'step-invoice', letter: 'B', title: 'Invoice & amount', done: Boolean(form.invoiceNo) && involvedLines.length > 0 && Number(form.amount) > 0 },
-    { id: 'step-evidence', letter: 'C', title: 'Evidence', done: invoiceFile.length > 0 && photos.length > 0 },
+    { id: 'step-evidence', letter: 'C', title: 'Evidence', done: invoiceFile.length > 0 && photos.length > 0 && (!isEndCustomer || isEdit || certificate.length > 0) && (!needsTermite || termite.length > 0) },
   ];
 
   if (isEdit && (editState.loading || editState.error)) {
@@ -983,6 +1040,19 @@ function FileComplaintForm({ onReset }) {
               )}
             </div>
 
+            {dealer && (
+              <div id="complaint-dealer-details" className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:col-span-2">
+                <InfoCard label="Dealer Code" value={dealer.customer_code} />
+                <InfoCard label="Zone" value={dealer.zone} />
+                <InfoCard label="Selling Branch" value={dealer.selling_branch || form.sellingBranch} />
+                <InfoCard label="Market" value={dealer.market_name} />
+                <InfoCard label="City" value={dealer.city} />
+                <InfoCard label="State" value={dealer.state} />
+                <InfoCard label="Customer Group" value={dealer.customer_group} />
+                <InfoCard label="Salesman" value={dealer.salesman} />
+              </div>
+            )}
+
             <div className="grid grid-cols-1 gap-x-4 sm:grid-cols-3 md:col-span-2">
               <TextInput
                 id="complaint-date"
@@ -991,6 +1061,23 @@ function FileComplaintForm({ onReset }) {
                 readOnly
                 disabled={isEdit}
                 hint={isEdit ? 'Filed date' : 'Today, automatic'}
+              />
+              <TextInput
+                id="complaint-target-close-date"
+                label="Target Close Date"
+                value={targetCloseDate ? formatDate(targetCloseDate) : ''}
+                readOnly
+                disabled={isEdit}
+                hint={`${CLOSE_WITHIN_DAYS} days from the complaint date`}
+              />
+              <TextInput
+                id="complaint-actual-close-date"
+                label="Actual Close Date"
+                value={editState.actualCloseDate ? formatDate(editState.actualCloseDate) : ''}
+                placeholder="Not closed yet"
+                readOnly
+                disabled={isEdit}
+                hint="Set when approved or rejected"
               />
               <TextInput
                 id="complaint-dealer-mobile"
@@ -1010,17 +1097,20 @@ function FileComplaintForm({ onReset }) {
               />
             </div>
             <div className="flex flex-wrap items-start gap-x-6 gap-y-3 md:col-span-2">
-              <Select
-                id="complaint-factory-response"
-                label="Factory Response"
-                wrapperClassName="w-56"
-                value={form.factoryResponse}
-                onChange={(e) => set('factoryResponse', e.target.value)}
-              >
-                <option value="">— select —</option>
-                <option value="SATISFIED">Satisfied</option>
-                <option value="DISSATISFIED">Dissatisfied</option>
-              </Select>
+              {factory && (
+                <Select
+                  id="complaint-factory-response"
+                  label="Factory Response"
+                  wrapperClassName="w-56"
+                  value={form.factoryResponse}
+                disabled={coordinatorEdit}
+                  onChange={(e) => set('factoryResponse', e.target.value)}
+                >
+                  <option value="">— select —</option>
+                  <option value="SATISFIED">Satisfied</option>
+                  <option value="DISSATISFIED">Dissatisfied</option>
+                </Select>
+              )}
               <div id="complaint-visitDate" className="grid grid-cols-1 gap-x-4 gap-y-3 sm:grid-cols-2">
                 <div>
                   <p className={LABEL}>Physical Visit</p>
@@ -1162,6 +1252,8 @@ function FileComplaintForm({ onReset }) {
             <div id="complaint-invoiceFile">
               <FileDrop
                 id="complaint-invoice-file"
+                readOnly={coordinatorEdit}
+                urls={fileUrls}
                 label={<Req>Invoice Copy (Duro)</Req>}
                 title="Attach invoice"
                 hint="PDF or image · one file only"
@@ -1175,6 +1267,8 @@ function FileComplaintForm({ onReset }) {
             <div id="complaint-photos">
               <FileDrop
                 id="complaint-photos-file"
+                readOnly={coordinatorEdit}
+                urls={fileUrls}
                 label={<Req note="(1 to 5)">Site Photographs</Req>}
                 title="Attach photo"
                 hint="JPEG or PNG · up to 5 photos"
@@ -1187,6 +1281,40 @@ function FileComplaintForm({ onReset }) {
                 error={errors.photos}
               />
             </div>
+            {isEndCustomer && (
+              <div id="complaint-certificate">
+                <FileDrop
+                  id="complaint-certificate-file"
+                readOnly={coordinatorEdit}
+                urls={fileUrls}
+                  label={<Req>Guarantee Certificate</Req>}
+                  title="Attach guarantee certificate"
+                  hint="PDF or image · one file only"
+                  accept="application/pdf,image/jpeg,image/png"
+                  files={certificate}
+                  onChange={(f) => (setCertificate(f), setErrors((e) => ({ ...e, certificate: undefined })))}
+                  onReject={(m) => setErrors((e) => ({ ...e, certificate: m }))}
+                  error={errors.certificate}
+                />
+              </div>
+            )}
+            {needsTermite && (
+              <div id="complaint-termite">
+                <FileDrop
+                  id="complaint-termite-file"
+                readOnly={coordinatorEdit}
+                urls={fileUrls}
+                  label={<Req>Termite Certificate</Req>}
+                  title="Attach termite certificate"
+                  hint="PDF or image · one file only"
+                  accept="application/pdf,image/jpeg,image/png"
+                  files={termite}
+                  onChange={(f) => (setTermite(f), setErrors((e) => ({ ...e, termite: undefined })))}
+                  onReject={(m) => setErrors((e) => ({ ...e, termite: m }))}
+                  error={errors.termite}
+                />
+              </div>
+            )}
 
             {/* <div>
               <label htmlFor="complaint-install" className={LABEL}>Installation Context</label>
@@ -1206,6 +1334,7 @@ function FileComplaintForm({ onReset }) {
                 rows={2}
                 placeholder="Optional"
                 value={form.remarks}
+                disabled={coordinatorEdit}
                 onChange={(e) => set('remarks', e.target.value)}
                 className={textareaClass}
               />
@@ -1218,6 +1347,7 @@ function FileComplaintForm({ onReset }) {
                 maxLength={2000}
                 placeholder="Optional"
                 value={form.branchRemarks}
+                disabled={coordinatorEdit}
                 onChange={(e) => set('branchRemarks', e.target.value)}
                 className={textareaClass}
               />

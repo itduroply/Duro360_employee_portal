@@ -41,11 +41,18 @@ export function complaintToPrint(row, statusLabel, extra = {}) {
     approvedAt: row.approved_at ? formatDateTime(row.approved_at) : '',
     rejectionReason: row.rejection_reason,
     decisions: extra.decisions || [],
+    steps: extra.steps || null,
     installation: row.installation_context,
     dealerName: row.dealer_name,
     dealerCode: row.dealer_code,
     dealerMobile: row.dealer_mobile,
     dealerEmail: row.dealer_email,
+    dealerMarket: extra.dealer?.market_name,
+    dealerCity: extra.dealer?.city,
+    dealerState: extra.dealer?.state,
+    dealerGroup: extra.dealer?.customer_group,
+    dealerSalesman: extra.dealer?.salesman,
+    dealerZone: extra.dealer?.zone,
     physicalVisit: Boolean(row.physical_visit),
     visitDate: row.physical_visit_date,
     invoiceNo: row.invoice_no,
@@ -62,7 +69,9 @@ export function complaintToPrint(row, statusLabel, extra = {}) {
     })),
     invoiceFileName: fileName(row.invoice_path),
     photoNames: (row.photo_paths || []).map(fileName),
-    extraNames: (row.extra_paths || []).map(fileName),
+    extraNames: (row.extra_paths || []).filter((p) => !fileName(p).startsWith('guarantee-certificate') && !fileName(p).startsWith('termite-certificate')).map(fileName),
+    termiteName: (row.extra_paths || []).map(fileName).find((n) => n.startsWith('termite-certificate')) || '',
+    certificateName: (row.extra_paths || []).map(fileName).find((n) => n.startsWith('guarantee-certificate')) || '',
     remarks: row.remarks,
     branchRemarks: row.branch_remarks,
     targetCloseDate: row.target_close_date,
@@ -117,65 +126,83 @@ export async function downloadComplaint(c) {
     y = gap();
   }
 
-  pairs('COMPLAINT', [
-    ['Complaint Number', c.complaintNo],
-    ['Complaint Date', formatDate(c.complaintDate)],
-    ['Origination', c.originLabel],
-    ['Selling Branch', c.sellingBranch],
-    ...(c.zone ? [['Zone', c.zone]] : []),
-    ['Filed By', c.filedBy],
-    ...(c.isEndCustomer ? [['Customer Name', c.customerName], ['Customer Mobile', c.customerMobile]] : []),
-  ]);
+  // Approval route as a stepper: filed, each approver, closed. Drawn from the
+  // steps the detail page builds, so the PDF shows the same route as the screen.
+  function stepper(steps) {
+    const COLORS = { done: [22, 163, 74], rejected: [220, 38, 38], current: [217, 119, 6], skipped: [156, 163, 175], pending: [156, 163, 175] };
+    const approved = steps.filter((s, i) => i > 0 && s.state === 'done' && !['Closed', 'Approved', 'Resolved'].includes(s.label));
+    const current = steps.find((s) => s.state === 'current');
+    const rejected = steps.find((s) => s.state === 'rejected');
+    const next = steps.filter((s) => s.state === 'pending' && s.label !== 'Closed' && !/^No manager|^Not needed/.test(s.note || ''))[0];
 
-  pairs('STATUS & APPROVAL', [
-    ['Status', c.status],
-    ['Filed On', c.filedAt || formatDate(c.complaintDate)],
-    ['Target Close Date', c.targetCloseDate ? formatDate(c.targetCloseDate) : ''],
-    ['Actual Close Date', c.actualCloseDate ? formatDate(c.actualCloseDate) : ''],
-    ['Current Stage', c.stage],
-    ['Manager Level', c.managerLevel ? `Level ${c.managerLevel}${c.requestedLevel && c.requestedLevel !== c.managerLevel ? ` (band asked for level ${c.requestedLevel})` : ''}` : ''],
-    ['Approved On', c.approvedAt],
-    ['Rejection Reason', c.rejectionReason],
-  ]);
+    if (y > 215) { doc.addPage(); y = 16; }
+    doc.setFillColor(243, 244, 246).rect(left, y, right - left, 6.5, 'F');
+    doc.setFont('helvetica', 'bold').setFontSize(9).setTextColor(31, 41, 55).text('APPROVAL STATUS', left + 2, y + 4.4);
+    y += 9;
 
-  pairs('DEALER', [
-    ['Dealer Name', c.dealerName],
-    ['Dealer Code', c.dealerCode],
-    ['Mobile Number', c.dealerMobile],
-    ['Email ID', c.dealerEmail],
-    ['Physical Visit', c.physicalVisit ? 'Yes' : 'No'],
-    ['Physical Visit Date', c.physicalVisit ? formatDate(c.visitDate) : '—'],
-  ]);
+    // Approved by / Now with / Goes next to
+    const boxW = (right - left - 6) / 3;
+    const boxes = [
+      ['APPROVED BY', approved.length ? approved.map((s) => s.label).join(', ') : 'Nobody yet', [240, 253, 244], [22, 163, 74]],
+      rejected
+        ? ['REJECTED AT', rejected.label, [254, 242, 242], [220, 38, 38]]
+        : ['NOW WITH', current ? current.label : 'Complete', current ? [255, 251, 235] : [249, 250, 251], current ? [217, 119, 6] : [107, 114, 128]],
+      ['GOES NEXT TO', next && current ? next.label : '-', [249, 250, 251], [107, 114, 128]],
+    ];
+    boxes.forEach(([label, value, bg, fg], i) => {
+      const x = left + i * (boxW + 3);
+      doc.setFillColor(...bg).setDrawColor(...fg).setLineWidth(0.2).roundedRect(x, y, boxW, 12, 1.5, 1.5, 'FD');
+      doc.setFont('helvetica', 'bold').setFontSize(6.5).setTextColor(...fg).text(label, x + 2.5, y + 4);
+      doc.setFont('helvetica', 'bold').setFontSize(8.5).setTextColor(31, 41, 55).text(doc.splitTextToSize(value, boxW - 5).slice(0, 2), x + 2.5, y + 8);
+    });
+    y += 18;
 
-  pairs('INVOICE', [
-    ['Invoice Number', c.invoiceNo],
-    ['Invoice Date', c.invoiceDate ? formatDate(c.invoiceDate) : '—'],
-    ...(c.zone ? [['Zone', c.zone]] : []),
-    ['Selling Branch', c.sellingBranch],
-    ['Manufacturing Factory', c.factory],
-    ['Complaint Amount', rupees(c.amount)],
-    ...(c.cnNumber ? [['CN Number', c.cnNumber]] : []),
-  ]);
+    // The stepper itself
+    const colW = (right - left) / steps.length;
+    const cy = y + 4;
+    steps.forEach((st, i) => {
+      const cx = left + colW * i + colW / 2;
+      const col = COLORS[st.state];
+      if (i < steps.length - 1) {
+        doc.setDrawColor(...(st.state === 'done' ? COLORS.done : [209, 213, 219])).setLineWidth(0.6).line(cx + 4.5, cy, cx + colW - 4.5, cy);
+      }
+      const filled = st.state === 'done' || st.state === 'rejected';
+      if (filled) doc.setFillColor(...col); else doc.setFillColor(255, 255, 255);
+      doc.setDrawColor(...col).setLineWidth(0.5).circle(cx, cy, 3.5, 'FD');
+      if (st.state === 'done') {
+        doc.setDrawColor(255, 255, 255).setLineWidth(0.6).line(cx - 1.6, cy, cx - 0.4, cy + 1.3).line(cx - 0.4, cy + 1.3, cx + 1.8, cy - 1.5);
+      } else if (st.state === 'rejected') {
+        doc.setDrawColor(255, 255, 255).setLineWidth(0.6).line(cx - 1.4, cy - 1.4, cx + 1.4, cy + 1.4).line(cx + 1.4, cy - 1.4, cx - 1.4, cy + 1.4);
+      } else {
+        doc.setFont('helvetica', 'bold').setFontSize(7).setTextColor(...col).text(String(i + 1), cx, cy + 1, { align: 'center' });
+      }
+      const labelColor = st.state === 'done' ? [31, 41, 55] : st.state === 'pending' || st.state === 'skipped' ? [156, 163, 175] : col;
+      doc.setFont('helvetica', 'bold').setFontSize(7).setTextColor(...labelColor);
+      const label = doc.splitTextToSize(st.label, colW - 3);
+      doc.text(label, cx, cy + 8, { align: 'center' });
+      let ty = cy + 8 + label.length * 3 + 0.5;
+      doc.setFont('helvetica', 'normal').setFontSize(6.3).setTextColor(107, 114, 128);
+      const note = doc.splitTextToSize(String(st.note || ''), colW - 3);
+      doc.text(note, cx, ty, { align: 'center' });
+      ty += note.length * 2.6;
+      if (st.detail) {
+        doc.setFont('helvetica', 'italic');
+        doc.text(doc.splitTextToSize(String(st.detail), colW - 3).slice(0, 3), cx, ty, { align: 'center' });
+      }
+    });
+    y += 44;
+  }
 
-  autoTable(doc, {
-    startY: y,
-    margin: { left, right: 210 - right },
-    head: [['Product', 'Thick', 'Size', 'Qty Supplied', 'Qty Defective', 'Primary Nature', 'Secondary Nature']],
-    body: c.lines.map((l) => [
-      `${text(l.item_name)}${l.brand ? `\n${l.brand}` : ''}`,
-      l.thickness != null ? `${num(l.thickness)} mm` : '—',
-      l.length_m != null && l.width_m != null ? `${num(l.length_m)} x ${num(l.width_m)} m` : '—',
-      l.supplied != null ? Number(l.supplied).toLocaleString('en-IN') : '—',
-      text(l.qtyDefective),
-      text(l.primary),
-      text(l.secondary),
-    ]),
-    theme: 'grid',
-    headStyles: { fillColor: [243, 244, 246], textColor: [31, 41, 55], fontSize: 8 },
-    styles: { fontSize: 8, cellPadding: 1.8, textColor: [31, 41, 55], lineColor: [209, 213, 219], overflow: 'linebreak' },
-    columnStyles: { 3: { halign: 'right' }, 4: { halign: 'right' } },
-  });
-  y = gap();
+  if (c.steps?.length) {
+    stepper(c.steps);
+  } else {
+    pairs('APPROVAL STATUS', [
+      ['Status', c.status],
+      ['Current Stage', c.stage],
+      ['Manager Level', c.managerLevel ? `Level ${c.managerLevel}` : ''],
+      ['Rejection Reason', c.rejectionReason],
+    ]);
+  }
 
   if (c.decisions?.length) {
     autoTable(doc, {
@@ -204,15 +231,67 @@ export async function downloadComplaint(c) {
     y = gap();
   }
 
-  pairs('EVIDENCE & REMARKS', [
+  pairs('A   ORIGINATION & DEALER', [
+    ['Origination', c.originLabel],
+    ['Selling Branch', c.sellingBranch],
+    ['Dealer Name', c.dealerName],
+    ['Dealer Code', c.dealerCode],
+    ['Complaint Date', formatDate(c.complaintDate)],
+    ['Filed By', c.filedBy],
+    ['Mobile Number', c.dealerMobile],
+    ['Email ID', c.dealerEmail],
+    ['Zone', c.dealerZone || c.zone],
+    ['Market', c.dealerMarket],
+    ['City', c.dealerCity],
+    ['State', c.dealerState],
+    ['Customer Group', c.dealerGroup],
+    ['Salesman', c.dealerSalesman],
+    ['Physical Visit', c.physicalVisit ? 'Yes' : 'No'],
+    ['Physical Visit Date', c.physicalVisit ? formatDate(c.visitDate) : '—'],
+    ...(c.isEndCustomer ? [['Customer Name', c.customerName], ['Customer Mobile', c.customerMobile]] : []),
+  ]);
+
+  pairs('B   INVOICE & PRODUCT LINES', [
+    ['Invoice Number', c.invoiceNo],
+    ['Invoice Date', c.invoiceDate ? formatDate(c.invoiceDate) : '—'],
+    ['Manufacturing Factory', c.factory],
+    ['Complaint Amount', rupees(c.amount)],
+    ...(c.cnNumber ? [['CN Number', c.cnNumber]] : []),
+  ]);
+
+  autoTable(doc, {
+    startY: y - 3,
+    margin: { left, right: 210 - right },
+    head: [['Product', 'Thick', 'Size', 'Qty Supplied', 'Qty Defective', 'Primary Nature', 'Secondary Nature']],
+    body: c.lines.map((l) => [
+      `${text(l.item_name)}${l.brand ? `\n${l.brand}` : ''}`,
+      l.thickness != null ? `${num(l.thickness)} mm` : '—',
+      l.length_m != null && l.width_m != null ? `${num(l.length_m)} x ${num(l.width_m)} m` : '—',
+      l.supplied != null ? Number(l.supplied).toLocaleString('en-IN') : '—',
+      text(l.qtyDefective),
+      text(l.primary),
+      text(l.secondary),
+    ]),
+    theme: 'grid',
+    headStyles: { fillColor: [243, 244, 246], textColor: [31, 41, 55], fontSize: 8 },
+    styles: { fontSize: 8, cellPadding: 1.8, textColor: [31, 41, 55], lineColor: [209, 213, 219], overflow: 'linebreak' },
+    columnStyles: { 3: { halign: 'right' }, 4: { halign: 'right' } },
+  });
+  y = gap();
+
+  pairs('C   EVIDENCE & REMARKS', [
     ['Invoice Copy', c.invoiceFileName],
     ['Site Photographs', c.photoNames?.length ? c.photoNames.join(', ') : '—'],
+    ...(c.isEndCustomer || c.certificateName ? [['Guarantee Certificate', c.certificateName || '—']] : []),
+    ...(c.termiteName ? [['Termite Certificate', c.termiteName]] : []),
     ['Additional Documents', c.extraNames?.length ? c.extraNames.join(', ') : '—'],
     // The filing form no longer asks for this. Print it only on older complaints that have it.
     ...(c.installation ? [['Installation Context', c.installation]] : []),
     ['Dealer / Customer Remarks', c.remarks],
     ['Branch Remarks', c.branchRemarks],
     ['Factory Response', c.factoryResponse],
+    ['Target Close Date', c.targetCloseDate ? formatDate(c.targetCloseDate) : ''],
+    ['Actual Close Date', c.actualCloseDate ? formatDate(c.actualCloseDate) : ''],
   ]);
 
   // Footer on every page
