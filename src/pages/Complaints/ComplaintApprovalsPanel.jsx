@@ -8,6 +8,7 @@ import { StatusChip } from '../../components/ModulePage/ModulePage.jsx';
 import { complaintsApi, COMPLAINT_STATUS_LABEL, FACTORY_ABOVE, REJECTION_CRITERIA } from '../../api/complaintsApi';
 import { formatDate, formatDateTime } from '../../utils/format.js';
 import { complaintToPrint, downloadComplaint } from './printComplaint.js';
+import DealerAddresses, { addressesForPrint } from './DealerAddresses.jsx';
 import { Req, TextArea, useList } from '../../modules/creditApproval/components.jsx';
 import { INPUT, LABEL } from '../../components/common/formStyles.js';
 import { useComplaintRights } from './ComplaintGate.jsx';
@@ -42,6 +43,15 @@ const FIELD_LABEL = {
 
 const FACTORY_RESPONSE = { SATISFIED: 'Satisfied', DISSATISFIED: 'Dissatisfied' };
 
+// What an approval remark is called, by the stage that wrote it. The level approver is a manager.
+const REMARK_NAME = {
+  COORDINATOR: 'Coordinator remarks',
+  MANAGER: 'Manager remarks',
+  LEVEL: 'Manager remarks',
+  FACTORY: 'Factory remarks',
+  ACCOUNTS: 'Accounts remarks',
+};
+
 const shown = (v) => (v === null || v === undefined || v === '' ? '—' : String(v));
 
 // One edit from complaint_edit_log as short lines of text: "Amount: 5000 → 6500".
@@ -55,6 +65,10 @@ function describeEdit(changes) {
         if (l.primary_nature && l.primary_nature.from !== l.primary_nature.to) parts.push(`Primary nature ${shown(l.primary_nature.from)} → ${shown(l.primary_nature.to)}`);
         if (l.secondary_nature && l.secondary_nature.from !== l.secondary_nature.to) parts.push(`Secondary nature ${shown(l.secondary_nature.from)} → ${shown(l.secondary_nature.to)}`);
         if (parts.length) out.push(`${l.item || 'Product line'}: ${parts.join('; ')}`);
+      });
+    } else if (key === 'lines_added') {
+      (value || []).forEach((l) => {
+        out.push(`Product line added: ${l.item || 'Product line'} (qty defective ${shown(l.qty_defective)}; ${shown(l.primary_nature)}${l.secondary_nature ? `, ${l.secondary_nature}` : ''})`);
       });
     } else if (key === 'comment') {
       out.push(`Comment: ${shown(value.from)} → ${shown(value.to)}`);
@@ -323,6 +337,8 @@ export function ComplaintDetails({ complaint, onChanged, onStage }) {
   const [commentError, setCommentError] = useState('');
   const [editNotice, setEditNotice] = useState('');
   const [dealerInfo, setDealerInfo] = useState(null);
+  const [addresses, setAddresses] = useState([]);
+  const [addressesLoading, setAddressesLoading] = useState(true);
   const [downloadError, setDownloadError] = useState('');
   const [downloading, setDownloading] = useState(false);
   async function download() {
@@ -331,7 +347,7 @@ export function ComplaintDetails({ complaint, onChanged, onStage }) {
     try {
       // The zone belongs to the selling branch; it is not saved on the complaint.
       const zone = await complaintsApi.branches().then((b) => b.find((x) => x.name === (complaint.selling_branch || complaint.branch_name))?.zone).catch(() => '');
-      await downloadComplaint(complaintToPrint(complaint, COMPLAINT_STATUS_LABEL[complaint.status] || complaint.status, { decisions, zone, dealer: dealerInfo, steps: complaintSteps(complaint, decisions, route) }));
+      await downloadComplaint(complaintToPrint(complaint, COMPLAINT_STATUS_LABEL[complaint.status] || complaint.status, { decisions, zone, dealer: dealerInfo, addresses: addressesForPrint(addresses), steps: complaintSteps(complaint, decisions, route) }));
     } catch {
       setDownloadError('Could not create the PDF. Please try again.');
     } finally {
@@ -355,6 +371,12 @@ export function ComplaintDetails({ complaint, onChanged, onStage }) {
       .catch(() => !cancelled && setRights(null));
     complaintsApi.editLog(complaint.id).then((list) => !cancelled && setEditLog(list)).catch(() => {});
     complaintsApi.dealerDetails(complaint.id).then((d) => !cancelled && setDealerInfo(d)).catch(() => {});
+    setAddressesLoading(true);
+    complaintsApi
+      .dealerAddressesFor(complaint.id)
+      .then((rows) => !cancelled && setAddresses(rows))
+      .catch(() => {})
+      .finally(() => !cancelled && setAddressesLoading(false));
     return () => {
       cancelled = true;
     };
@@ -460,7 +482,12 @@ export function ComplaintDetails({ complaint, onChanged, onStage }) {
                 <p className="font-semibold text-gray-800">
                   {d.decision === 'APPROVED' ? 'Approved' : 'Rejected'} by {d.approver_name || '—'} ({stageName(d.stage, d.manager_level)}) · {formatDateTime(d.decided_at)}
                 </p>
-                {d.reason && <p className="mt-1 whitespace-pre-wrap text-gray-700">{d.reason}</p>}
+                {d.reason && (
+                  <p className="mt-1 whitespace-pre-wrap text-gray-700">
+                    {d.decision === 'APPROVED' && REMARK_NAME[d.stage] && <span className="font-semibold">{REMARK_NAME[d.stage]}: </span>}
+                    {d.reason}
+                  </p>
+                )}
               </div>
             ))}
           </div>
@@ -489,7 +516,7 @@ export function ComplaintDetails({ complaint, onChanged, onStage }) {
             {editLog.map((e) => (
               <div key={e.id} className="rounded-xl border border-gray-200 bg-white p-3 text-theme-sm">
                 <p className="font-semibold text-gray-800">
-                  {e.kind === 'COMMENT' ? 'Comment edited' : 'Complaint edited'} by {e.editor_name || '—'} · {formatDateTime(e.edited_at)}
+                  {e.kind === 'COMMENT' ? 'Comment edited' : 'Complaint edited'} by {e.editor_name || '—'} · {e.edited_at ? formatDate(new Date(e.edited_at).toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' })) : '—'}
                 </p>
                 <ul className="mt-1 list-disc space-y-0.5 pl-5 text-gray-700">
                   {describeEdit(e.changes).map((line, i) => (
@@ -518,10 +545,10 @@ export function ComplaintDetails({ complaint, onChanged, onStage }) {
           <Info label="Zone" value={dealerInfo?.zone} />
           <Info label="Market" value={dealerInfo?.market_name} />
           <Info label="City" value={dealerInfo?.city} />
-          <Info label="State" value={dealerInfo?.state} />
-          <Info label="Customer group" value={dealerInfo?.customer_group} />
           <Info label="Salesman" value={dealerInfo?.salesman} />
         </div>
+        <p className="mb-2 mt-4 text-theme-xs font-semibold uppercase tracking-wider text-gray-400">Dealer addresses</p>
+        <DealerAddresses rows={addresses} loading={addressesLoading} />
       </Section>
 
       <Section step="B" icon="invoice" title="Invoice & product lines">
@@ -641,6 +668,9 @@ export function DecisionForm({ complaint, onDone }) {
     });
     setError('');
   }
+
+  // Name of the remark box by who is deciding. The level approver is a manager too.
+  const remarkLabel = accounts ? 'Accounts remarks' : factory ? 'Factory remarks' : coordinator ? 'Coordinator remarks' : 'Manager remarks';
 
   const valueNumber = Number(value);
   const changed = valueNumber > 0 && valueNumber !== Number(complaint.amount);
@@ -790,7 +820,7 @@ export function DecisionForm({ complaint, onDone }) {
       )}
       <TextArea
         id="complaint-decision-text"
-        label={decision === 'REJECTED' ? <Req>Reason</Req> : <Req>{factory ? 'Factory remark' : 'Remark'}</Req>}
+        label={decision === 'REJECTED' ? <Req>Reason</Req> : <Req>{remarkLabel}</Req>}
         value={text}
         onChange={(e) => {
           setText(e.target.value);
@@ -807,7 +837,9 @@ export function DecisionForm({ complaint, onDone }) {
                 : manager
                   ? 'Your remarks on the complaint.'
                   : factory
-                    ? 'Approving sends the complaint to the accounts team.'
+                    ? needLevel !== null
+                      ? `Approving sends the complaint to level ${needLevel} approval.`
+                      : 'Approving sends the complaint on to the next step.'
                     : 'Approving sends the complaint on to the next step.'
         }
       />
@@ -819,7 +851,9 @@ export function DecisionForm({ complaint, onDone }) {
             : coordinator
               ? 'Complete review and send on'
               : factory
-                ? 'Approve and send to accounts'
+                ? needLevel !== null
+                  ? `Approve and send to level ${needLevel}`
+                  : 'Approve and send on'
                 : 'Approve and send on'}
       </Button>
     </div>

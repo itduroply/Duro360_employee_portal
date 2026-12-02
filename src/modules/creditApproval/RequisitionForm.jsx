@@ -45,10 +45,7 @@ const TEMPORARY_NUMERIC = ['amountToBeBilled', 'daysNeeded'];
 
 const round2 = (n) => Math.round(n * 100) / 100;
 
-// Valid up to can be any past date, today, or up to 2 days ahead. Only dates
-// after that are blocked. The date is the device
-// date in local time, written as YYYY-MM-DD (toISOString would use UTC and can
-// be one day off in India).
+
 const VALID_UP_TO_DAYS = 2;
 function localDateString(offsetDays = 0) {
   const d = new Date();

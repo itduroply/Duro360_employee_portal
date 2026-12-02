@@ -84,6 +84,14 @@ function fail(error) {
   if (error) throw new Error(error.message);
 }
 
+// The signed-in person's id, for the history list that shows only their own complaints.
+async function currentUserId() {
+  const { data } = await supabase.auth.getSession();
+  const id = data?.session?.user?.id;
+  if (!id) throw new Error('Your session has expired. Please log in again.');
+  return id;
+}
+
 function extension(file) {
   const ext = file.name.split('.').pop()?.toLowerCase();
   return ext && ext.length <= 5 ? ext : 'bin';
@@ -95,12 +103,15 @@ export const complaintsApi = {
   // number, dealer name, dealer code or invoice number.
   async list({ page, pageSize, statuses, search }) {
     const from = (page - 1) * pageSize;
+    // Complaint History shows only the complaints this person filed.
+    const me = await currentUserId();
     // Commas and brackets would break the filter text, so they are dropped.
     const term = String(search ?? '').replace(/[,()*%\\]/g, ' ').trim();
     const run = (columns) => {
       let query = supabase
         .from('complaints')
         .select(columns, { count: 'exact' })
+        .eq('filed_by', me)
         .order('created_at', { ascending: false })
         .range(from, from + pageSize - 1);
       if (statuses?.length) query = query.in('status', statuses);
@@ -121,8 +132,9 @@ export const complaintsApi = {
   // Status counts for the page header strip.
   async counts() {
     const statuses = COMPLAINT_STATUSES;
+    const me = await currentUserId();
     const results = await Promise.all(
-      statuses.map((s) => supabase.from('complaints').select('id', { count: 'exact', head: true }).eq('status', s))
+      statuses.map((s) => supabase.from('complaints').select('id', { count: 'exact', head: true }).eq('status', s).eq('filed_by', me))
     );
     results.forEach((r) => fail(r.error));
     return Object.fromEntries(statuses.map((s, i) => [s, results[i].count ?? 0]));
@@ -341,6 +353,24 @@ export const complaintsApi = {
     if (error) return null;
     return Array.isArray(data) ? data[0] ?? null : data;
   },
+  // Every address of a dealer, read-only: [{ source_id, raw }]. Resolves to [] when the
+  // migration is not applied yet or the dealer has none, so the screens never break.
+  async dealerAddresses(dealerCode) {
+    const { data, error } = await supabase.rpc('complaint_dealer_addresses', { p_dealer_code: dealerCode });
+    return error ? [] : data ?? [];
+  },
+  // The same, for a saved complaint (edit page, approval page, PDF).
+  async dealerAddressesFor(complaintId) {
+    const { data, error } = await supabase.rpc('complaint_dealer_addresses_for', { p_complaint: complaintId });
+    return error ? [] : data ?? [];
+  },
+  // The lines of the complaint's own invoice that are not in the complaint yet, so one can be added
+  // while editing (migration 20261202150000). Resolves to null if it could not be read (for example the
+  // migration is not applied yet), so the screen can tell that apart from "no other product".
+  async addableLines(id) {
+    const { data, error } = await supabase.rpc('complaint_addable_lines', { p_complaint: id });
+    return error ? null : data ?? [];
+  },
   // What the signed-in person may edit now: { canEditComplaint, canEditComment, comment }.
   async editRights(id) {
     const { data, error } = await supabase.rpc('complaint_edit_rights', { p_complaint: id });
@@ -365,7 +395,7 @@ export const complaintsApi = {
   },
   // The filer's edit. `invoice`, `photos` and `extras` hold either a stored
   // path (kept as it is) or a File (uploaded to the complaint's folder first).
-  async update({ id, amount, remarks, branchRemarks, factoryResponse, physicalVisit, visitDate, lineDefects, invoice, photos, extras, certificate, termite }) {
+  async update({ id, amount, remarks, branchRemarks, factoryResponse, physicalVisit, visitDate, lineDefects, addLines, invoice, photos, extras, certificate, termite }) {
     const stamp = Date.now();
     let n = 0;
     const store = async (item, label) => {
@@ -392,6 +422,7 @@ export const complaintsApi = {
         physical_visit: physicalVisit,
         physical_visit_date: physicalVisit ? visitDate : null,
         line_defects: lineDefects,
+        add_lines: addLines ?? [],
         invoice_path: invoicePath,
         photo_paths: photoPaths,
         extra_paths: extraPaths,

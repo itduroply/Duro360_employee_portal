@@ -53,6 +53,7 @@ export function complaintToPrint(row, statusLabel, extra = {}) {
     dealerGroup: extra.dealer?.customer_group,
     dealerSalesman: extra.dealer?.salesman,
     dealerZone: extra.dealer?.zone,
+    dealerAddresses: extra.addresses || [],
     physicalVisit: Boolean(row.physical_visit),
     visitDate: row.physical_visit_date,
     invoiceNo: row.invoice_no,
@@ -250,6 +251,9 @@ export async function downloadComplaint(c) {
     ['Physical Visit Date', c.physicalVisit ? formatDate(c.visitDate) : '—'],
     ...(c.isEndCustomer ? [['Customer Name', c.customerName], ['Customer Mobile', c.customerMobile]] : []),
   ]);
+
+  // The dealer's distinct bill-to and ship-to addresses, as [label, text] pairs.
+  if (c.dealerAddresses?.length) pairs('DEALER ADDRESSES', c.dealerAddresses);
 
   pairs('B   INVOICE & PRODUCT LINES', [
     ['Invoice Number', c.invoiceNo],

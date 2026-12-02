@@ -13,6 +13,7 @@ import { addDays, formatDate } from '../../utils/format.js';
 import ComplaintGate, { useComplaintRights } from './ComplaintGate.jsx';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { downloadComplaint } from './printComplaint.js';
+import DealerAddresses, { addressesForPrint } from './DealerAddresses.jsx';
 
 // The complaint should close within 30 days of its date.
 export const CLOSE_WITHIN_DAYS = 30;
@@ -187,6 +188,19 @@ function Req({ children, note }) {
   );
 }
 
+// The amount box shows Indian commas (2,60,000) while the form keeps plain digits (260000).
+// One decimal point and at most two decimals are kept.
+function amountDigits(value) {
+  const [whole, ...rest] = String(value ?? '').replace(/[^\d.]/g, '').split('.');
+  return rest.length ? `${whole}.${rest.join('').slice(0, 2)}` : whole;
+}
+function withCommas(value) {
+  const raw = amountDigits(value);
+  if (raw === '') return '';
+  const [whole, frac] = raw.split('.');
+  return Number(whole).toLocaleString('en-IN') + (frac !== undefined ? `.${frac}` : '');
+}
+
 function formatRupees(value) {
   return `₹${Number(value).toLocaleString('en-IN', { maximumFractionDigits: 0 })}`;
 }
@@ -344,7 +358,7 @@ function InfoCard({ label, value }) {
 
 // Product lines of the chosen invoice: one row per item + thickness + size,
 // with the defective quantity and nature of complaint for each line.
-function InvoiceLines({ invoiceNo, lines, isLoading, error, defects, onChange, lineErrors, lockNature = false }) {
+function InvoiceLines({ invoiceNo, lines, isLoading, error, defects, onChange, lineErrors, lockNature = false, title, headerAction }) {
   if (!invoiceNo) {
     return (
       <div className="flex items-center justify-center gap-2 rounded-xl border border-dashed border-gray-200 px-4 py-5 text-center text-theme-sm text-gray-500">
@@ -375,8 +389,11 @@ function InvoiceLines({ invoiceNo, lines, isLoading, error, defects, onChange, l
   return (
     <div className="overflow-hidden rounded-xl border border-gray-200 bg-white">
       <div className="flex items-center justify-between border-b border-gray-100 px-4 py-2.5 text-theme-xs text-gray-500">
-        <span className="font-medium text-gray-700">Product lines on {invoiceNo}</span>
-        <span>{involved} of {lines.length} with defects</span>
+        <span className="font-medium text-gray-700">{title || `Product lines on ${invoiceNo}`}</span>
+        <span className="flex items-center gap-3">
+          <span>{involved} of {lines.length} with defects</span>
+          {headerAction}
+        </span>
       </div>
       <div className="custom-scrollbar overflow-x-auto">
         <table className="w-full min-w-[60rem] text-left text-theme-sm">
@@ -494,6 +511,145 @@ function InvoiceLines({ invoiceNo, lines, isLoading, error, defects, onChange, l
   );
 }
 
+// Rows added while editing: the same columns as the product table above. The product is picked
+// inside the row from the other products of the invoice, and fills in thickness, size and quantity.
+function AddedRows({ rows, addable, defects, onKey, onChange, onRemove, errors }) {
+  if (rows.length === 0) return null;
+  const cell = 'px-2 py-2.5 align-top';
+  const natureOptions = (
+    <>
+      <option value="">— select —</option>
+      {NATURES.map((n) => (
+        <option key={n} value={n}>
+          {n}
+        </option>
+      ))}
+    </>
+  );
+  return (
+    <div className="overflow-hidden rounded-xl border border-brand-200 bg-white">
+      <div className="custom-scrollbar overflow-x-auto">
+        <table className="w-full min-w-[60rem] text-left text-theme-sm">
+          <thead className="bg-gray-50 text-theme-xs uppercase tracking-wider text-gray-500">
+            <tr>
+              <th className="px-4 py-2.5 font-semibold">Product <span className="text-error-500">*</span></th>
+              <th className="px-2 py-2.5 font-semibold">Thick</th>
+              <th className="px-2 py-2.5 font-semibold">Size</th>
+              <th className="px-2 py-2.5 font-semibold">Qty Supplied</th>
+              <th className="px-2 py-2.5 font-semibold">Qty Defective <span className="text-error-500">*</span></th>
+              <th className="px-2 py-2.5 font-semibold">Primary Nature <span className="text-error-500">*</span></th>
+              <th className="px-2 py-2.5 font-semibold">Secondary Nature</th>
+              <th className="px-2 py-2.5 pr-4" />
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-gray-100">
+            {rows.map((r) => {
+              const line = addable.find((l) => l.line_key === r.key);
+              const d = defects[r.rid] || {};
+              const err = errors?.[r.rid] || {};
+              const size = line ? sizeLabel(line) : { main: '—' };
+              const overSupplied = line?.quantity != null && Number(d.qty) > Number(line.quantity);
+              const choices = addable.filter((l) => l.line_key === r.key || !rows.some((o) => o.key === l.line_key));
+              return (
+                <tr key={r.rid} className={line ? 'bg-brand-25' : ''}>
+                  <td className={`${cell} min-w-[14rem] px-4`}>
+                    <Select
+                      value={r.key}
+                      onChange={(e) => onKey(r.rid, e.target.value)}
+                      aria-label="Product to add"
+                      className={err.product ? '!border-error-300' : ''}
+                    >
+                      <option value="">— select a product —</option>
+                      {choices.map((l) => (
+                        <option key={l.line_key} value={l.line_key}>
+                          {l.item_name}
+                        </option>
+                      ))}
+                    </Select>
+                    {err.product && <p className={HINT_ERROR}>{err.product}</p>}
+                    {line?.brand && <span className="mt-1 block text-theme-xs text-gray-500">{line.brand}</span>}
+                  </td>
+                  <td className={`${cell} whitespace-nowrap text-gray-700`}>{line?.thickness != null ? `${trimNumber(line.thickness)} mm` : '—'}</td>
+                  <td className={`${cell} whitespace-nowrap text-gray-700`}>{size.main}</td>
+                  <td className={`${cell} whitespace-nowrap font-medium text-gray-800`}>{line?.quantity != null ? Number(line.quantity).toLocaleString('en-IN') : '—'}</td>
+                  <td className={`${cell} w-28`}>
+                    <input
+                      type="number"
+                      min="0"
+                      max={line?.quantity != null ? Math.floor(Number(line.quantity)) : undefined}
+                      step="1"
+                      inputMode="numeric"
+                      placeholder="0"
+                      value={d.qty ?? ''}
+                      onChange={(e) => onChange(r.rid, { qty: e.target.value })}
+                      aria-label="Defective quantity"
+                      className={`${INPUT} ${err.qty || overSupplied ? INPUT_ERROR : INPUT_OK}`}
+                    />
+                    {overSupplied ? (
+                      <p className={HINT_ERROR}>Defective qty cannot be more than Qty Supplied ({Number(line.quantity).toLocaleString('en-IN')}).</p>
+                    ) : (
+                      err.qty && <p className={HINT_ERROR}>{err.qty}</p>
+                    )}
+                  </td>
+                  <td className={`${cell} w-56`}>
+                    <Select value={d.primary ?? ''} onChange={(e) => onChange(r.rid, { primary: e.target.value })} aria-label="Primary nature" className={err.primary ? '!border-error-300' : ''}>
+                      {natureOptions}
+                    </Select>
+                    {err.primary && <p className={HINT_ERROR}>{err.primary}</p>}
+                    {d.primary === OTHER && (
+                      <>
+                        <textarea
+                          rows={2}
+                          placeholder="Write the other reason"
+                          value={d.primaryOther ?? ''}
+                          onChange={(e) => onChange(r.rid, { primaryOther: e.target.value })}
+                          aria-label="Other primary reason"
+                          className={`${INPUT} ${err.primaryOther ? INPUT_ERROR : INPUT_OK} mt-2 h-auto min-h-16 resize-y py-2`}
+                        />
+                        {err.primaryOther && <p className={HINT_ERROR}>{err.primaryOther}</p>}
+                      </>
+                    )}
+                  </td>
+                  <td className={`${cell} w-56`}>
+                    <Select value={d.secondary ?? ''} onChange={(e) => onChange(r.rid, { secondary: e.target.value })} aria-label="Secondary nature">
+                      {natureOptions}
+                    </Select>
+                    {d.secondary === OTHER && (
+                      <>
+                        <textarea
+                          rows={2}
+                          placeholder="Write the other reason"
+                          value={d.secondaryOther ?? ''}
+                          onChange={(e) => onChange(r.rid, { secondaryOther: e.target.value })}
+                          aria-label="Other secondary reason"
+                          className={`${INPUT} ${err.secondaryOther ? INPUT_ERROR : INPUT_OK} mt-2 h-auto min-h-16 resize-y py-2`}
+                        />
+                        {err.secondaryOther && <p className={HINT_ERROR}>{err.secondaryOther}</p>}
+                      </>
+                    )}
+                  </td>
+                  <td className={`${cell} pr-4`}>
+                    <button
+                      type="button"
+                      onClick={() => onRemove(r.rid)}
+                      aria-label="Remove this product row"
+                      className="rounded-md p-1.5 text-gray-400 hover:bg-gray-100 hover:text-gray-600"
+                    >
+                      <span className="block h-4 w-4 [&_svg]:h-4 [&_svg]:w-4">
+                        <CloseIcon />
+                      </span>
+                    </button>
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
 // "File Complaint" page. Once saved, it opens Complaint History with the new
 // complaint number shown at the top.
 function FileComplaintForm({ onReset }) {
@@ -547,6 +703,16 @@ function FileComplaintForm({ onReset }) {
   const [lines, setLines] = useState([]);
   const [linesState, setLinesState] = useState({ loading: false, error: '' });
   const [defects, setDefects] = useState({});
+  // Edit only: other lines of this invoice that can still be added, and the ones picked so far.
+  // addable: undefined while loading, null if it could not be read, else the list.
+  const [addable, setAddable] = useState(undefined);
+  const [addNote, setAddNote] = useState('');
+  // One entry per added row: { rid, key } where key is the chosen product line of the invoice.
+  const [addRows, setAddRows] = useState([]);
+  const [addedDefects, setAddedDefects] = useState({});
+  // Every address of the chosen dealer. Shown read-only; never edited here.
+  const [addresses, setAddresses] = useState([]);
+  const [addressesLoading, setAddressesLoading] = useState(false);
 
   const set = (key, value) => {
     setForm((f) => ({ ...f, [key]: value }));
@@ -621,6 +787,10 @@ function FileComplaintForm({ onReset }) {
             .then((d) => !cancelled && d && setDealers([{ ...saved.dealer, ...Object.fromEntries(Object.entries(d).filter(([, v]) => v != null && v !== '')) }]))
             .catch(() => {});
           complaintsApi
+            .addableLines(editId)
+            .then((list) => !cancelled && setAddable(list))
+            .catch(() => !cancelled && setAddable(null));
+          complaintsApi
             .invoices(row.dealer_code)
             .then((list) => {
               const hit = list.find((i) => i.document_number === row.invoice_no);
@@ -681,6 +851,24 @@ function FileComplaintForm({ onReset }) {
   const sellingBranch = form.sellingBranch;
   const dealer = useMemo(() => dealers.find((d) => d.customer_code === dealerCode), [dealers, dealerCode]);
 
+  // The dealer's addresses follow the dealer (filing) or the saved complaint (edit).
+  useEffect(() => {
+    setAddresses([]);
+    if (!isEdit && !dealerCode) {
+      setAddressesLoading(false);
+      return undefined;
+    }
+    let cancelled = false;
+    setAddressesLoading(true);
+    (isEdit ? complaintsApi.dealerAddressesFor(editId) : complaintsApi.dealerAddresses(dealerCode))
+      .then((rows) => !cancelled && setAddresses(rows))
+      .catch(() => {})
+      .finally(() => !cancelled && setAddressesLoading(false));
+    return () => {
+      cancelled = true;
+    };
+  }, [dealerCode, isEdit, editId]);
+
   // Invoices follow the dealer.
   useEffect(() => {
     if (isEdit) return undefined;
@@ -735,6 +923,32 @@ function FileComplaintForm({ onReset }) {
     setErrors((e) => ({ ...e, lines: undefined, lineErrors: undefined }));
   }
 
+  const clearAddErrors = () => setErrors((e) => ({ ...e, addLines: undefined, addErrors: undefined }));
+  function changeAddedDefect(rid, patch) {
+    setAddedDefects((d) => ({ ...d, [rid]: { ...d[rid], ...patch } }));
+    clearAddErrors();
+  }
+  // A new empty row opens under the table. The product is chosen inside the row.
+  function addRow() {
+    if (addable === undefined) return;
+    if (addable === null) return setAddNote('Could not load the other products of this invoice. Please try again later.');
+    if (addable.length === 0) return setAddNote('This invoice has only one product, so there is nothing more to add.');
+    if (addable.length <= addRows.length) return setAddNote('All the other products of this invoice are already added.');
+    setAddNote('');
+    setAddRows((rows) => [...rows, { rid: `r${Date.now()}${rows.length}`, key: '' }]);
+  }
+  function setRowKey(rid, key) {
+    setAddRows((rows) => rows.map((r) => (r.rid === rid ? { ...r, key } : r)));
+    clearAddErrors();
+  }
+  function removeRow(rid) {
+    setAddRows((rows) => rows.filter((r) => r.rid !== rid));
+    setAddedDefects(({ [rid]: _gone, ...rest }) => rest);
+    setAddNote('');
+    clearAddErrors();
+  }
+  const addedLines = addRows.map((r) => ({ rid: r.rid, line: (addable ?? []).find((l) => l.line_key === r.key) }));
+
   // Lines with a defective quantity are the ones the complaint is about.
   const involvedLines = useMemo(() => lines.filter((l) => Number(defects[l.line_key]?.qty) > 0), [lines, defects]);
   // An End-Customer complaint with borer / termite as the primary or secondary nature needs a termite certificate.
@@ -767,6 +981,25 @@ function FileComplaintForm({ onReset }) {
       if (Object.keys(lineErrors).length) {
         e.lines = 'Fix the highlighted product lines.';
         e.lineErrors = lineErrors;
+      }
+    }
+    // Lines added while editing need the same details as the first ones.
+    if (isEdit && addedLines.length > 0) {
+      const addErrors = {};
+      addedLines.forEach(({ rid, line }) => {
+        const d = addedDefects[rid] || {};
+        const le = {};
+        if (!line) le.product = 'Select the product.';
+        if (!(Number(d.qty) > 0) || !Number.isInteger(Number(d.qty))) le.qty = 'Enter a whole number above zero.';
+        else if (line?.quantity != null && Number(d.qty) > Number(line.quantity)) le.qty = `Defective qty cannot be more than Qty Supplied (${Number(line.quantity)}).`;
+        if (!d.primary) le.primary = 'Select the primary nature.';
+        if (d.primary === OTHER && !String(d.primaryOther ?? '').trim()) le.primaryOther = 'Write the other reason.';
+        if (d.secondary === OTHER && !String(d.secondaryOther ?? '').trim()) le.secondaryOther = 'Write the other reason.';
+        if (Object.keys(le).length) addErrors[rid] = le;
+      });
+      if (Object.keys(addErrors).length) {
+        e.addLines = 'Fix the highlighted added product rows.';
+        e.addErrors = addErrors;
       }
     }
     if (form.physicalVisit === 'YES') {
@@ -810,6 +1043,15 @@ function FileComplaintForm({ onReset }) {
             primary_nature: natureText(defects[l.line_key].primary, defects[l.line_key].primaryOther),
             secondary_nature: defects[l.line_key].secondary ? natureText(defects[l.line_key].secondary, defects[l.line_key].secondaryOther) : null,
           })),
+          addLines: addedLines.map(({ rid, line }) => {
+            const d = addedDefects[rid];
+            return {
+              line_key: line.line_key,
+              qty_defective: Number(d.qty),
+              primary_nature: natureText(d.primary, d.primaryOther),
+              secondary_nature: d.secondary ? natureText(d.secondary, d.secondaryOther) : null,
+            };
+          }),
           invoice: invoiceFile[0].path ?? invoiceFile[0],
           photos: photos.map((f) => f.path ?? f),
           extras: extras.map((f) => f.path ?? f),
@@ -891,6 +1133,7 @@ function FileComplaintForm({ onReset }) {
         dealerGroup: dealer?.customer_group || '',
         dealerSalesman: dealer?.salesman || '',
         dealerZone: dealer?.zone || '',
+        dealerAddresses: addressesForPrint(addresses),
         physicalVisit: form.physicalVisit === 'YES',
         visitDate: form.visitDate,
         invoiceNo: form.invoiceNo,
@@ -1047,9 +1290,14 @@ function FileComplaintForm({ onReset }) {
                 <InfoCard label="Selling Branch" value={dealer.selling_branch || form.sellingBranch} />
                 <InfoCard label="Market" value={dealer.market_name} />
                 <InfoCard label="City" value={dealer.city} />
-                <InfoCard label="State" value={dealer.state} />
-                <InfoCard label="Customer Group" value={dealer.customer_group} />
                 <InfoCard label="Salesman" value={dealer.salesman} />
+              </div>
+            )}
+
+            {(dealer || isEdit) && (
+              <div id="complaint-dealer-addresses" className="md:col-span-2">
+                <p className={LABEL}>Dealer Addresses</p>
+                <DealerAddresses rows={addresses} loading={addressesLoading} />
               </div>
             )}
 
@@ -1212,13 +1460,11 @@ function FileComplaintForm({ onReset }) {
               <TextInput
                 id="complaint-amount-input"
                 label={<Req>Complaint Amount (₹)</Req>}
-                type="number"
-                min="1"
-                step="0.01"
+                type="text"
                 inputMode="decimal"
                 placeholder="Approximate compensation value"
-                value={form.amount}
-                onChange={(e) => set('amount', e.target.value)}
+                value={withCommas(form.amount)}
+                onChange={(e) => set('amount', amountDigits(e.target.value))}
                 error={errors.amount}
               />
               <p className="-mt-3 text-theme-xs text-gray-500">The amount decides which manager level approves.</p>
@@ -1245,6 +1491,27 @@ function FileComplaintForm({ onReset }) {
             />
             {errors.lines && <p className={HINT_ERROR}>{errors.lines}</p>}
           </div>
+
+          {isEdit && (
+            <div id="complaint-addLines" className="mt-3">
+              <AddedRows
+                rows={addRows}
+                addable={addable ?? []}
+                defects={addedDefects}
+                onKey={setRowKey}
+                onChange={changeAddedDefect}
+                onRemove={removeRow}
+                errors={errors.addErrors}
+              />
+              {errors.addLines && <p className={HINT_ERROR}>{errors.addLines}</p>}
+              <div className="mt-3 flex flex-wrap items-center gap-3">
+                <Button type="button" variant="secondary" size="sm" onClick={addRow}>
+                  + Add another product
+                </Button>
+                {addNote && <p className="text-theme-sm text-gray-600">{addNote}</p>}
+              </div>
+            </div>
+          )}
         </Section>
 
         <Section id="step-evidence" step="C" icon={SECTION_ICONS.evidence} title="Evidence & remarks"  done={steps[2].done}>
