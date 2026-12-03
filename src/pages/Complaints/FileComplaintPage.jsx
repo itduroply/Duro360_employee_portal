@@ -14,6 +14,7 @@ import ComplaintGate, { useComplaintRights } from './ComplaintGate.jsx';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { downloadComplaint } from './printComplaint.js';
 import DealerAddresses, { addressesForPrint } from './DealerAddresses.jsx';
+import { useComplaintNatures } from './useComplaintNatures.js';
 
 // The complaint should close within 30 days of its date.
 export const CLOSE_WITHIN_DAYS = 30;
@@ -23,14 +24,14 @@ const EMPTY_FORM = {
   amount: '', installationContext: '', remarks: '', branchRemarks: '', factoryResponse: '', physicalVisit: 'NO', visitDate: '',
 };
 
-// "Other: cracks at the edge" -> { nature: 'Other', other: 'cracks at the edge' }
+// "OTHERS: cracks at the edge" -> { nature: 'OTHERS', other: 'cracks at the edge' }
+// A saved value that is not on the list now (an old name, or one switched off) is kept as it is.
 function splitNature(value) {
-  const text = String(value ?? '');
+  const text = String(value ?? '').trim();
   if (!text) return { nature: '', other: '' };
-  if (NATURES.includes(text)) return { nature: text, other: '' };
-  if (text === OTHER || text.startsWith(`${OTHER}:`)) return { nature: OTHER, other: text.slice(OTHER.length + 1).trim() };
-  // A value from outside the list: keep it by treating it as an "Other" reason.
-  return { nature: OTHER, other: text };
+  const m = text.match(/^others?\s*(?::\s*(.*))?$/i);
+  if (m) return { nature: OTHER, other: (m[1] ?? '').trim() };
+  return { nature: text, other: '' };
 }
 
 const baseName = (path) => String(path || '').split('/').pop();
@@ -86,24 +87,25 @@ function formFromComplaint(c) {
 // Today's date in India as YYYY-MM-DD. This is the complaint date.
 const todayIso = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
 
-// A nature of "Other" is saved as "Other: <reason>".
-export const OTHER = 'Other';
+// The "OTHERS" nature (same name as in the complaint_natures table) is saved as "OTHERS: <reason>".
+export const OTHER = 'OTHERS';
 export const natureText = (nature, other) => (nature === OTHER ? `${OTHER}: ${String(other ?? '').trim()}` : nature || '');
 
-// Nature of complaint, picked per product line (primary is required, secondary optional).
-export const TERMITE_NATURE = 'Borer / Termite Attack';
-export const NATURES = [
-  'Delamination',
-  'Borer / Termite Attack',
-  'Moisture Absorption / Swelling',
-  'Surface Defect / Finish Issue',
-  'Size / Dimension Mismatch',
-  'Warping / Bending',
-  'Color Mismatch',
-  'Core Gap / Void',
-  'Breakage / Damage in Transit',
-  'Other',
-];
+// Nature of complaint is picked per product line (primary is required, secondary optional).
+// The choices are read from the database: see useComplaintNatures.
+function NatureOptions({ natures, current }) {
+  return (
+    <>
+      <option value="">— select —</option>
+      {natures.map((n) => (
+        <option key={n.code} value={n.name}>
+          {n.name}
+        </option>
+      ))}
+      {current && !natures.some((n) => n.name === current) && <option value={current}>{current}</option>}
+    </>
+  );
+}
 
 const ORIGINS = [
   {
@@ -360,6 +362,7 @@ function InfoCard({ label, value }) {
 // Product lines of the chosen invoice: one row per item + thickness + size,
 // with the defective quantity and nature of complaint for each line.
 function InvoiceLines({ invoiceNo, lines, isLoading, error, defects, onChange, lineErrors, lockNature = false, title, headerAction }) {
+  const { natures } = useComplaintNatures();
   if (!invoiceNo) {
     return (
       <div className="flex items-center justify-center gap-2 rounded-xl border border-dashed border-gray-200 px-4 py-5 text-center text-theme-sm text-gray-500">
@@ -377,16 +380,6 @@ function InvoiceLines({ invoiceNo, lines, isLoading, error, defects, onChange, l
   }
   const involved = lines.filter((l) => Number(defects[l.line_key]?.qty) > 0).length;
   const cell = 'px-2 py-2.5 align-top';
-  const natureOptions = (
-    <>
-      <option value="">— select —</option>
-      {NATURES.map((n) => (
-        <option key={n} value={n}>
-          {n}
-        </option>
-      ))}
-    </>
-  );
   return (
     <div className="overflow-hidden rounded-xl border border-gray-200 bg-white">
       <div className="flex items-center justify-between border-b border-gray-100 px-4 py-2.5 text-theme-xs text-gray-500">
@@ -457,7 +450,7 @@ function InvoiceLines({ invoiceNo, lines, isLoading, error, defects, onChange, l
                       disabled={lockNature}
                       className={err.primary ? '!border-error-300' : ''}
                     >
-                      {natureOptions}
+                      <NatureOptions natures={natures} current={d.primary} />
                     </Select>
                     {err.primary && <p className={HINT_ERROR}>{err.primary}</p>}
                     {d.primary === OTHER && (
@@ -482,7 +475,7 @@ function InvoiceLines({ invoiceNo, lines, isLoading, error, defects, onChange, l
                       aria-label={`Secondary nature for ${l.item_name}`}
                       disabled={lockNature}
                     >
-                      {natureOptions}
+                      <NatureOptions natures={natures} current={d.secondary} />
                     </Select>
                     {d.secondary === OTHER && (
                       <>
@@ -515,18 +508,9 @@ function InvoiceLines({ invoiceNo, lines, isLoading, error, defects, onChange, l
 // Rows added while editing: the same columns as the product table above. The product is picked
 // inside the row from the other products of the invoice, and fills in thickness, size and quantity.
 function AddedRows({ rows, addable, defects, onKey, onChange, onRemove, errors }) {
+  const { natures } = useComplaintNatures();
   if (rows.length === 0) return null;
   const cell = 'px-2 py-2.5 align-top';
-  const natureOptions = (
-    <>
-      <option value="">— select —</option>
-      {NATURES.map((n) => (
-        <option key={n} value={n}>
-          {n}
-        </option>
-      ))}
-    </>
-  );
   return (
     <div className="overflow-hidden rounded-xl border border-brand-200 bg-white">
       <div className="custom-scrollbar overflow-x-auto">
@@ -594,7 +578,7 @@ function AddedRows({ rows, addable, defects, onKey, onChange, onRemove, errors }
                   </td>
                   <td className={`${cell} w-56`}>
                     <Select value={d.primary ?? ''} onChange={(e) => onChange(r.rid, { primary: e.target.value })} aria-label="Primary nature" className={err.primary ? '!border-error-300' : ''}>
-                      {natureOptions}
+                      <NatureOptions natures={natures} current={d.primary} />
                     </Select>
                     {err.primary && <p className={HINT_ERROR}>{err.primary}</p>}
                     {d.primary === OTHER && (
@@ -613,7 +597,7 @@ function AddedRows({ rows, addable, defects, onKey, onChange, onRemove, errors }
                   </td>
                   <td className={`${cell} w-56`}>
                     <Select value={d.secondary ?? ''} onChange={(e) => onChange(r.rid, { secondary: e.target.value })} aria-label="Secondary nature">
-                      {natureOptions}
+                      <NatureOptions natures={natures} current={d.secondary} />
                     </Select>
                     {d.secondary === OTHER && (
                       <>
@@ -654,6 +638,7 @@ function AddedRows({ rows, addable, defects, onKey, onChange, onRemove, errors }
 // "File Complaint" page. Once saved, it opens Complaint History with the new
 // complaint number shown at the top.
 function FileComplaintForm({ onReset }) {
+  const { natures } = useComplaintNatures();
   const navigate = useNavigate();
   const { user } = useAuth();
   // /complaints/edit/:id opens this same form, filled in with a saved complaint.
@@ -953,7 +938,8 @@ function FileComplaintForm({ onReset }) {
   // Lines with a defective quantity are the ones the complaint is about.
   const involvedLines = useMemo(() => lines.filter((l) => Number(defects[l.line_key]?.qty) > 0), [lines, defects]);
   // An End-Customer complaint with borer / termite as the primary or secondary nature needs a termite certificate.
-  const needsTermite = isEndCustomer && involvedLines.some((l) => [defects[l.line_key]?.primary, defects[l.line_key]?.secondary].includes(TERMITE_NATURE));
+  const termiteNames = natures.filter((n) => n.needsTermite).map((n) => n.name);
+  const needsTermite = isEndCustomer && involvedLines.some((l) => [defects[l.line_key]?.primary, defects[l.line_key]?.secondary].some((x) => x && termiteNames.includes(x)));
 
   function validate() {
     const e = {};

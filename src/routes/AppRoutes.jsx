@@ -160,6 +160,8 @@ export default function AppRoutes() {
           }
         >
           <Route index element={<AdminOverview />} />
+          {/* Only an Employee given the Users feature sees the link. The manage-users function enforces it. */}
+          <Route path="users" element={<UsersPage />} />
           {moduleRoutes()}
         </Route>
 

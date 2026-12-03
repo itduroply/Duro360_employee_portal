@@ -1,6 +1,8 @@
 
 export const SIDEBAR_FEATURES = [
   { key: 'dashboard', label: 'Dashboard', path: '', end: true, implemented: true, alwaysVisible: true },
+  // Users is always shown to the Super Admin. An Employee sees it once the Super Admin gives it in Users.
+  { key: 'users', label: 'Users', path: 'users', implemented: true },
   { key: 'dealers', label: 'Dealers', path: 'dealers', implemented: true },
   // { key: 'orders', label: 'Orders', path: 'orders', implemented: true },
   // { key: 'invoices', label: 'Invoices', path: 'invoices', implemented: true },
@@ -50,13 +52,6 @@ export const DEALER_FEATURES = [
   { key: 'reports', label: 'Reports', path: 'reports', implemented: true },
 ];
 
-const SUPERADMIN_ONLY_ITEM = {
-  key: 'users',
-  label: 'Users',
-  path: 'users',
-  implemented: true,
-  alwaysVisible: true,
-};
 
 export const ASSIGNABLE_ADMIN_PERMISSIONS = SIDEBAR_FEATURES.filter((item) => !item.alwaysVisible).map(
   ({ key, label }) => ({ key, label })
@@ -65,10 +60,10 @@ export const ASSIGNABLE_ADMIN_PERMISSIONS = SIDEBAR_FEATURES.filter((item) => !i
 export function getSidebarForRole(role, { permissions = [], simulatorEnabled = true } = {}) {
   if (role === 'DEALER') return DEALER_FEATURES;
 
-  // Super Admin gets "Users" straight after Dashboard.
+  // Super Admin gets every item, "Users" straight after Dashboard.
   const items =
     role === 'SUPERADMIN'
-      ? [SIDEBAR_FEATURES[0], SUPERADMIN_ONLY_ITEM, ...SIDEBAR_FEATURES.slice(1)]
+      ? SIDEBAR_FEATURES
       : SIDEBAR_FEATURES.filter((item) => item.alwaysVisible || permissions.includes(item.key));
 
   return items.filter((item) => item.key !== 'simulator' || simulatorEnabled);

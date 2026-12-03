@@ -9,7 +9,7 @@ import potentialWire from '../../assets/potential-wire.png';
 import teamwork from '../../assets/teamwork-illustration.png';
 import growthIllustration from '../../assets/growth-illustration.png';
 
-const SLIDE_MS = 4000;
+const SLIDE_MS = 10000;
 
 const RED = '#ED1C24';
 const TAN = '#C8B99A';
@@ -347,7 +347,7 @@ const SLIDES = [
 
 /**
  * Super Admin dashboard hero: the culture leaflet as a banner carousel.
- * Each slide stays 4 seconds, then the next one slides in. Hovering pauses it.
+ * Each slide stays 10 seconds, then the next one slides in. Hovering pauses it.
  */
 export default function CultureCarousel() {
   const [index, setIndex] = useState(0);
@@ -413,7 +413,7 @@ export default function CultureCarousel() {
         </div>
       </div>
 
-      {/* 4 second timer for the current slide */}
+      {/* 10 second timer for the current slide */}
       {!paused && (
         <span
           key={`bar-${index}`}

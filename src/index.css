@@ -69,6 +69,6 @@ body {
 .cc-in-right { animation: cc-in-right 1s cubic-bezier(0.22, 1, 0.36, 1) both; }
 .cc-pop { animation: cc-pop 1s cubic-bezier(0.22, 1, 0.36, 1) both; }
 .cc-rise { animation: cc-rise 1s cubic-bezier(0.22, 1, 0.36, 1) both; }
-.cc-bar { animation: cc-bar 4s linear both; }
+.cc-bar { animation: cc-bar 10s linear both; }
 .cc-walk { animation: cc-walk 1.4s cubic-bezier(0.22, 1, 0.36, 1) both, cc-sway 5s ease-in-out 1.4s infinite; }
 .cc-bob { animation: cc-bob 3s ease-in-out infinite; }

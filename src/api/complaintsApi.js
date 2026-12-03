@@ -328,6 +328,18 @@ export const complaintsApi = {
     fail(error);
     return data ?? [];
   },
+  // The Primary / Secondary Nature choices that are switched on, in dropdown order
+  // (table complaint_natures, migration 20261203130000_complaint_natures.sql).
+  async natures() {
+    const { data, error } = await supabase
+      .from('complaint_natures')
+      .select('code, name, needs_termite_certificate')
+      .eq('is_active', true)
+      .order('sort_order')
+      .order('name');
+    fail(error);
+    return (data ?? []).map((n) => ({ code: n.code, name: n.name, needsTermite: Boolean(n.needs_termite_certificate) }));
+  },
   // The active approval bands (amount range -> approving level), lowest first.
   async bands() {
     const { data, error } = await supabase
