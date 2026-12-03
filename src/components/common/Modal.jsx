@@ -14,7 +14,7 @@ export default function Modal({ open, title, subtitle, icon, onClose, locked = f
   }, [open, locked, onClose]);
 
   if (!open) return null;
-  const width = size === '2xl' ? 'max-w-6xl' : size === 'xl' ? 'max-w-3xl' : size === 'lg' ? 'max-w-2xl' : 'max-w-md';
+  const width = size === '2xl' ? 'max-w-6xl' : size === 'wide' ? 'max-w-5xl' : size === 'xl' ? 'max-w-3xl' : size === 'lg' ? 'max-w-2xl' : 'max-w-md';
 
   // Rendered on <body> so no animated page wrapper can trap `fixed` and let the
   // sidebar or header paint over the dialog.

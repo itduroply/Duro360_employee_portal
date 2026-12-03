@@ -82,7 +82,7 @@ function payloadOf(form) {
 }
 
 // Amount box: shows Indian grouping, keeps plain digits in the form.
-function MoneyInput({ id, label, value, onChange, error, disabled }) {
+function MoneyInput({ id, label, value, onChange, error, disabled, readOnly = false }) {
   return (
     <TextInput
       id={id}
@@ -90,9 +90,10 @@ function MoneyInput({ id, label, value, onChange, error, disabled }) {
       icon="₹"
       inputMode="decimal"
       value={withCommas(value)}
-      onChange={(e) => onChange(e.target.value.replace(/[^\d.]/g, ''))}
+      onChange={(e) => onChange?.(e.target.value.replace(/[^\d.]/g, ''))}
       error={error}
-      disabled={disabled}
+      disabled={disabled || readOnly}
+      readOnly={readOnly}
     />
   );
 }
@@ -357,7 +358,7 @@ export default function RequisitionForm({ sellingBranches, onSubmitted, onCancel
     setFyStart(null);
     setErrors((e) => ({ ...e, dealerCode: undefined, assignedLimit: undefined, assignedDays: undefined }));
 
-    // Business figures are worked out from sales data. They can still be edited.
+    // Business figures are worked out from sales data. They are read only on the form.
     setPerformanceError('');
     creditApi
       .getCustomerPerformance(customer.code)
@@ -475,9 +476,10 @@ export default function RequisitionForm({ sellingBranches, onSubmitted, onCancel
       <Group title="Quantum of business">
         {performanceError && <Alert variant="warning" className="mb-4">{performanceError}</Alert>}
         <div className="grid grid-cols-1 gap-x-6 sm:grid-cols-2">
-          <MoneyInput id="cr-currentYearBusiness" label={<Req>Current year performance</Req>} value={form.currentYearBusiness} onChange={(v) => set('currentYearBusiness', v)} error={errors.currentYearBusiness} />
-          <MoneyInput id="cr-previousYearBusiness" label={<Req>Previous year performance</Req>} value={form.previousYearBusiness} onChange={(v) => set('previousYearBusiness', v)} error={errors.previousYearBusiness} />
+          <MoneyInput id="cr-currentYearBusiness" label={<Req>Current year performance</Req>} value={form.currentYearBusiness} readOnly error={errors.currentYearBusiness} />
+          <MoneyInput id="cr-previousYearBusiness" label={<Req>Previous year performance</Req>} value={form.previousYearBusiness} readOnly error={errors.previousYearBusiness} />
         </div>
+        <p className="text-theme-xs text-gray-500">These figures come from the dealer's sales records. You cannot change them.</p>
       </Group>
 
       
@@ -507,9 +509,10 @@ export default function RequisitionForm({ sellingBranches, onSubmitted, onCancel
       </Group>
       <Group title="Existing credit status">
         <div className="grid grid-cols-1 gap-x-6 sm:grid-cols-2">
-          <MoneyInput id="cr-assignedLimit" label={<Req>Assigned limit</Req>} value={form.assignedLimit} onChange={(v) => set('assignedLimit', v)} error={errors.assignedLimit} />
-          <TextInput id="cr-assignedDays" label={<Req>Assigned days</Req>} inputMode="numeric" value={form.assignedDays} onChange={(e) => set('assignedDays', e.target.value.replace(/\D/g, ''))} error={errors.assignedDays} />
+          <MoneyInput id="cr-assignedLimit" label={<Req>Assigned limit</Req>} value={form.assignedLimit} readOnly error={errors.assignedLimit} />
+          <TextInput id="cr-assignedDays" label={<Req>Assigned days</Req>} value={form.assignedDays} disabled readOnly error={errors.assignedDays} />
         </div>
+        <p className="text-theme-xs text-gray-500">These figures come from the dealer's record. You cannot change them.</p>
       </Group>
 
       {isPermanent ? (

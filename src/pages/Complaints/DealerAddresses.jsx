@@ -20,12 +20,13 @@ function addressFields(raw, side) {
   return FIELDS.map(([key, label]) => [label, clean(raw?.[`${side}_to_${key}`])]).filter(([, value]) => value);
 }
 
-// { bill: [fields, ...], ship: [fields, ...] } with repeats removed, in source order.
+// { bill: [fields, ...], ship: [] } with repeats removed, in source order.
+// Only the billing address is shown; the shipping side is left empty on purpose.
 export function addressGroups(rows) {
   const out = { bill: [], ship: [] };
   const seen = { bill: new Set(), ship: new Set() };
   (rows ?? []).forEach((r) => {
-    ['bill', 'ship'].forEach((side) => {
+    ['bill'].forEach((side) => {
       const fields = addressFields(r.raw, side);
       const key = fields.map(([, v]) => v).join('|').toLowerCase();
       if (fields.length === 0 || seen[side].has(key)) return;

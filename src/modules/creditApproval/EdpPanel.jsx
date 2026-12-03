@@ -188,6 +188,18 @@ export default function EdpPanel() {
     { key: 'branchName', label: 'Branch' },
     { key: 'requestType', label: 'Type', render: (r) => <TypePill value={r.requestType} /> },
     { key: 'requesterName', label: 'Requester' },
+    { key: 'sentAt', label: 'Requisition date', render: (r) => formatDateTime(r.sentAt) },
+    { key: 'decisionByName', label: 'Approved by', render: (r) => {
+      // The list holds the person who decided. Only an approval counts here, not a rejection.
+      const approved = r.status === 'Approved' || r.status === 'Closed';
+      if (!approved || !r.decisionByName) return <span className="text-gray-400">—</span>;
+      return (
+        <div>
+          <p>{r.decisionByName}</p>
+          {r.decisionAt && <p className="text-theme-xs font-normal text-gray-500">{formatDateTime(r.decisionAt)}</p>}
+        </div>
+      );
+    } },
     { key: 'amountToBeBilled', label: 'Amount to be billed', align: 'right', render: (r) => rupees(r.amountToBeBilled) },
     { key: 'tempCreditAmount', label: 'Proposed limit', align: 'right', render: (r) => rupees(r.tempCreditAmount) },
     { key: 'status', label: 'Status', render: (r) => (

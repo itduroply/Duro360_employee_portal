@@ -540,6 +540,7 @@ export function ComplaintDetails({ complaint, onChanged, onStage }) {
           <Info label="Physical visit" value={complaint.physical_visit ? `Yes${complaint.physical_visit_date ? ` · ${formatDate(complaint.physical_visit_date)}` : ''}` : 'No'} />
           {complaint.origin === 'END_CUSTOMER' && <Info label="Customer name" value={complaint.customer_name} />}
           {complaint.origin === 'END_CUSTOMER' && <Info label="Customer mobile" value={complaint.customer_mobile} />}
+          {complaint.origin === 'END_CUSTOMER' && <Info label="Lead number" value={complaint.lead_number} />}
           <Info label="Factory response" value={FACTORY_RESPONSE[complaint.factory_response]} />
           <Info label="Dealer code" value={complaint.dealer_code} />
           <Info label="Zone" value={dealerInfo?.zone} />
@@ -957,31 +958,66 @@ export default function ComplaintApprovalsPanel({ onChanged }) {
     { key: 'closed_at', label: 'Closed on', render: (r) => (r.closed_at ? formatDate(r.closed_at) : '—') },
   ];
 
+  // One list for the "My decisions" tabs: complaints waiting on me (Pending) and the ones I decided.
+  const pendingAs = (c) =>
+    c.status === 'PENDING_COORDINATOR' ? 'Complaint Coordinator'
+      : c.status === 'PENDING_FACTORY' ? 'Factory team'
+        : c.status === 'PENDING_ACCOUNTS' ? 'Accounts team'
+          : c.status === 'PENDING_LEVEL' ? `Level approver, level ${c.manager_level ?? '—'}`
+            : `Reporting manager${c.manager_level ? `, level ${c.manager_level}` : ''}`;
+  const pendingCells = {
+    decision: () => <StatusChip status="Pending" />,
+    stage: (r) => pendingAs(r),
+    reason: () => '—',
+    decided_at: () => '—',
+  };
+  const mixedColumns = historyColumns.map((col) => ({
+    ...col,
+    render: (r) => (r._pending && pendingCells[col.key]
+      ? pendingCells[col.key](r)
+      : r._closedOnly && closedCells[col.key]
+        ? closedCells[col.key](r)
+        : col.render ? col.render(r) : r[col.key]),
+  }));
+  // Closed complaints (accounts team, Coordinators, Super Admin). One I decided keeps its decision row
+  // and gets its CN number and closing date from here; the others are added as their own rows.
+  const closedById = new Map((closed.data ?? []).map((r) => [r.id, r]));
+  const decidedIds = new Set((history.data ?? []).map((r) => r.complaint_id));
+  const closedOnly = canSeeClosed
+    ? (closed.data ?? []).filter((r) => !decidedIds.has(r.id)).map((r) => ({ ...r, id: `closed-${r.id}`, _cid: r.id, _pending: false, _closedOnly: true, status: 'CLOSED' }))
+    : [];
+  const approvalRows = [
+    ...pending.map((c) => ({ ...c, id: `pending-${c.id}`, _cid: c.id, _pending: true, decision: 'PENDING' })),
+    ...(history.data ?? []).map((r) => ({ ...r, _pending: false, cn_number: closedById.get(r.complaint_id)?.cn_number, closed_at: closedById.get(r.complaint_id)?.closed_at })),
+    ...closedOnly,
+  ];
+  const closedCells = {
+    decision: () => '—',
+    stage: () => '—',
+    reason: () => '—',
+    decided_at: (r) => (r.closed_at ? formatDate(r.closed_at) : '—'),
+  };
+
   return (
     <div className="space-y-6">
       {notice && <Alert variant="success">{notice}</Alert>}
       {(inbox.error || history.error) && <Alert variant="error">{inbox.error || history.error}</Alert>}
 
       <DataTable
-        title="Waiting for my approval"
-        rows={pending}
+        rows={approvalRows}
+        tabs={['All', 'Pending', 'Approved', 'Rejected', ...(canSeeClosed ? ['Closed'] : [])]}
+        tabMatch={(row, tab) =>
+          tab === 'Pending'
+            ? row._pending
+            : tab === 'Closed'
+              ? !row._pending && row.status === 'CLOSED'
+              : !row._pending && !row._closedOnly && row.decision === tab.toUpperCase()
+        }
         searchPlaceholder="Search complaint or dealer"
         searchFields={['complaint_no', 'dealer_name', 'dealer_code', 'filed_by_name']}
-        columns={pendingColumns}
-        onRowClick={(c) => setSelected(c.id)}
-        empty={{ icon: 'complaints', title: inbox.loading ? 'Loading…' : 'Nothing is waiting on you', hint: inbox.loading ? '' : 'Complaints sent to you for approval will show here.' }}
-      />
-
-      <DataTable
-        title="My decisions"
-        rows={history.data ?? []}
-        tabs={['All', 'Approved', 'Rejected']}
-        tabMatch={(row, tab) => row.decision === tab.toUpperCase()}
-        searchPlaceholder="Search complaint or dealer"
-        searchFields={['complaint_no', 'dealer_name', 'dealer_code', 'filed_by_name']}
-        columns={historyColumns}
-        onRowClick={(row) => setViewId(row.complaint_id)}
-        empty={{ icon: 'complaints', title: history.loading ? 'Loading…' : 'You have not decided any complaint yet' }}
+        columns={(tab) => (tab === 'Pending' ? pendingColumns : tab === 'Closed' ? closedColumns : mixedColumns)}
+        onRowClick={(row) => (row._pending ? setSelected(row._cid) : row._closedOnly ? setViewId(row._cid) : setViewId(row.complaint_id))}
+        empty={{ icon: 'complaints', title: inbox.loading || history.loading ? 'Loading…' : 'No complaints to show', hint: inbox.loading || history.loading ? '' : 'Complaints waiting on you are under Pending. The ones you decided are under Approved and Rejected.' }}
       />
 
       {isCoordinator && (
@@ -999,19 +1035,7 @@ export default function ComplaintApprovalsPanel({ onChanged }) {
         />
       )}
 
-      {canSeeClosed && (
-        <DataTable
-          title="Closed complaints"
-          rows={closed.data ?? []}
-          searchPlaceholder="Search complaint, dealer or CN number"
-          searchFields={['complaint_no', 'dealer_name', 'dealer_code', 'filed_by_name', 'cn_number']}
-          columns={closedColumns}
-          onRowClick={(row) => setViewId(row.id)}
-          empty={{ icon: 'complaints', title: closed.loading ? 'Loading…' : 'No complaint is closed yet', hint: closed.loading ? '' : 'Complaints closed after CN processing show here.' }}
-        />
-      )}
-
-      <Modal open={Boolean(open)} size="xl" title={open ? open.dealer_name : ''} subtitle={open ? `Complaint ${open.complaint_no}` : ''} onClose={() => setSelected(null)} headerExtra={<StageTag text={openStage} />}>
+      <Modal open={Boolean(open)} size="wide" title={open ? open.dealer_name : ''} subtitle={open ? `Complaint ${open.complaint_no}` : ''} onClose={() => setSelected(null)} headerExtra={<StageTag text={openStage} />}>
         {open && (
           <>
             <ComplaintDetails complaint={open} onChanged={() => inbox.reload(true)} onStage={setOpenStage} />
@@ -1030,7 +1054,7 @@ export default function ComplaintApprovalsPanel({ onChanged }) {
         )}
       </Modal>
 
-      <Modal open={Boolean(viewId)} size="xl" title={viewed ? viewed.dealer_name : 'Complaint'} subtitle={viewed ? `Complaint ${viewed.complaint_no}` : ''} onClose={() => setViewId(null)} headerExtra={<StageTag text={viewStage} />}>
+      <Modal open={Boolean(viewId)} size="wide" title={viewed ? viewed.dealer_name : 'Complaint'} subtitle={viewed ? `Complaint ${viewed.complaint_no}` : ''} onClose={() => setViewId(null)} headerExtra={<StageTag text={viewStage} />}>
         {viewError && <Alert variant="error">{viewError}</Alert>}
         {!viewed && !viewError && <p className="text-theme-sm text-gray-500">Loading…</p>}
         {viewed && (

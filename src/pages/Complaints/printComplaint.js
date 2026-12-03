@@ -30,6 +30,7 @@ export function complaintToPrint(row, statusLabel, extra = {}) {
     isEndCustomer: row.origin === 'END_CUSTOMER',
     customerName: row.customer_name,
     customerMobile: row.customer_mobile,
+    leadNumber: row.lead_number,
     sellingBranch: row.selling_branch || row.branch_name,
     zone: extra.zone || '',
     filedBy: row.filed_by_name,
@@ -249,7 +250,7 @@ export async function downloadComplaint(c) {
     ['Salesman', c.dealerSalesman],
     ['Physical Visit', c.physicalVisit ? 'Yes' : 'No'],
     ['Physical Visit Date', c.physicalVisit ? formatDate(c.visitDate) : '—'],
-    ...(c.isEndCustomer ? [['Customer Name', c.customerName], ['Customer Mobile', c.customerMobile]] : []),
+    ...(c.isEndCustomer ? [['Customer Name', c.customerName], ['Customer Mobile', c.customerMobile], ['Lead Number', c.leadNumber || '—']] : []),
   ]);
 
   // The dealer's distinct bill-to and ship-to addresses, as [label, text] pairs.

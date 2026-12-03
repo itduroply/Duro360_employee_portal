@@ -305,7 +305,7 @@ function ComplaintHistory() {
 
       <Modal
         open={Boolean(open)}
-        size="xl"
+        size="wide"
         title={open ? open.dealer_name : ''}
         subtitle={open ? `Complaint ${open.complaint_no}` : ''}
         onClose={() => setSelectedId(null)}

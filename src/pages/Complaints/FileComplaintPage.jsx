@@ -19,7 +19,7 @@ import DealerAddresses, { addressesForPrint } from './DealerAddresses.jsx';
 export const CLOSE_WITHIN_DAYS = 30;
 const MAX_FILE_BYTES = 10 * 1024 * 1024; // matches the complaint-docs bucket limit
 const EMPTY_FORM = {
-  origin: 'DEALER', sellingBranch: '', dealerCode: '', customerName: '', customerMobile: '', invoiceNo: '',
+  origin: 'DEALER', sellingBranch: '', dealerCode: '', customerName: '', customerMobile: '', leadNumber: '', invoiceNo: '',
   amount: '', installationContext: '', remarks: '', branchRemarks: '', factoryResponse: '', physicalVisit: 'NO', visitDate: '',
 };
 
@@ -61,6 +61,7 @@ function formFromComplaint(c) {
       dealerCode: c.dealer_code || '',
       customerName: c.customer_name || '',
       customerMobile: c.customer_mobile || '',
+      leadNumber: c.lead_number || '',
       invoiceNo: c.invoice_no || '',
       amount: c.amount != null ? String(c.amount) : '',
       installationContext: c.installation_context || '',
@@ -1079,6 +1080,7 @@ function FileComplaintForm({ onReset }) {
         dealer_code: dealerCode,
         customer_name: isEndCustomer ? form.customerName.trim() : null,
         customer_mobile: isEndCustomer ? form.customerMobile.trim() : null,
+        lead_number: isEndCustomer ? form.leadNumber.trim() : null,
         invoice_no: form.invoiceNo,
         // The server reads the rows back from the sales records by these keys.
         line_keys: involvedLines.map((l) => l.line_key),
@@ -1120,6 +1122,7 @@ function FileComplaintForm({ onReset }) {
         isEndCustomer,
         customerName: form.customerName.trim(),
         customerMobile: form.customerMobile.trim(),
+        leadNumber: form.leadNumber.trim(),
         sellingBranch,
         zone: branch?.zone || dealer?.zone || '',
         filedBy: user?.name || '',
@@ -1327,6 +1330,24 @@ function FileComplaintForm({ onReset }) {
                 disabled={isEdit}
                 hint="Set when approved or rejected"
               />
+            </div>
+            {factory && (
+              <div className="md:col-span-2">
+                <Select
+                  id="complaint-factory-response"
+                  label="Factory Response"
+                  wrapperClassName="w-56"
+                  value={form.factoryResponse}
+                  disabled={coordinatorEdit}
+                  onChange={(e) => set('factoryResponse', e.target.value)}
+                >
+                  <option value="">— select —</option>
+                  <option value="SATISFIED">Satisfied</option>
+                  <option value="DISSATISFIED">Dissatisfied</option>
+                </Select>
+              </div>
+            )}
+            <div className="grid grid-cols-1 items-start gap-x-4 gap-y-4 sm:grid-cols-3 md:col-span-2">
               <TextInput
                 id="complaint-dealer-mobile"
                 label="Dealer Mobile Number"
@@ -1343,23 +1364,7 @@ function FileComplaintForm({ onReset }) {
                 readOnly
                 disabled={isEdit}
               />
-            </div>
-            <div className="flex flex-wrap items-start gap-x-6 gap-y-3 md:col-span-2">
-              {factory && (
-                <Select
-                  id="complaint-factory-response"
-                  label="Factory Response"
-                  wrapperClassName="w-56"
-                  value={form.factoryResponse}
-                disabled={coordinatorEdit}
-                  onChange={(e) => set('factoryResponse', e.target.value)}
-                >
-                  <option value="">— select —</option>
-                  <option value="SATISFIED">Satisfied</option>
-                  <option value="DISSATISFIED">Dissatisfied</option>
-                </Select>
-              )}
-              <div id="complaint-visitDate" className="grid grid-cols-1 gap-x-4 gap-y-3 sm:grid-cols-2">
+              <div id="complaint-visitDate" className="flex flex-col gap-3">
                 <div>
                   <p className={LABEL}>Physical Visit</p>
                   <div className="grid w-full max-w-[12rem] grid-cols-2 gap-1 rounded-xl bg-gray-100 p-1" role="radiogroup" aria-label="Physical visit">
@@ -1402,7 +1407,7 @@ function FileComplaintForm({ onReset }) {
             </div>
 
             {isEndCustomer && (
-              <>
+              <div className="grid grid-cols-1 gap-x-5 gap-y-4 sm:grid-cols-3 md:col-span-2">
                 <div id="complaint-customerName">
                   <TextInput
                     id="complaint-customer-name"
@@ -1428,7 +1433,18 @@ function FileComplaintForm({ onReset }) {
                     error={errors.customerMobile}
                   />
                 </div>
-              </>
+                <div id="complaint-leadNumber">
+                  <TextInput
+                    id="complaint-lead-number"
+                    label="Lead Number"
+                    placeholder="Enter the lead number"
+                    value={form.leadNumber}
+                    onChange={(e) => set('leadNumber', e.target.value)}
+                    maxLength={50}
+                    disabled={isEdit}
+                  />
+                </div>
+              </div>
             )}
           </div>
         </Section>
