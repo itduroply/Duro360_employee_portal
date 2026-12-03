@@ -4,6 +4,7 @@ import DataTable from '../../components/ModulePage/DataTable.jsx';
 import Alert from '../../components/common/Alert.jsx';
 import Button from '../../components/common/Button.jsx';
 import Modal from '../../components/common/Modal.jsx';
+import TextInput from '../../components/common/TextInput.jsx';
 import { TextArea } from '../Expense/expenseUi.jsx';
 import { visitingCardApi } from '../../api/visitingCardApi.js';
 import { RequisitionDetails, VcStatusChip, fmtDate, fmtDateTime } from './visitingCardUi.jsx';
@@ -18,8 +19,8 @@ const COPY = {
     rejectDone: 'Requisition rejected.',
   },
   admin: {
-    approve: 'Mark completed',
-    approveDone: 'Marked completed.',
+    approve: 'Dispatch',
+    approveDone: 'Requisition dispatched.',
     rejectDone: 'Requisition rejected.',
   },
 };
@@ -32,6 +33,7 @@ export default function ReviewPanel({ mode, onChanged }) {
   const [notice, setNotice] = useState('');
   const [open, setOpen] = useState(null);
   const [remarks, setRemarks] = useState('');
+  const [documentNumber, setDocumentNumber] = useState('');
   const [busy, setBusy] = useState(false);
   const [modalError, setModalError] = useState('');
 
@@ -85,6 +87,7 @@ export default function ReviewPanel({ mode, onChanged }) {
   const close = () => {
     setOpen(null);
     setRemarks('');
+    setDocumentNumber('');
     setModalError('');
   };
 
@@ -93,11 +96,15 @@ export default function ReviewPanel({ mode, onChanged }) {
       setModalError('Write the reason for rejecting.');
       return;
     }
+    if (approve && mode === 'admin' && !documentNumber.trim()) {
+      setModalError('Enter the document number to dispatch.');
+      return;
+    }
     setBusy(true);
     setModalError('');
     try {
       if (mode === 'manager') await visitingCardApi.decideManager(open.id, approve, remarks.trim());
-      else await visitingCardApi.decideAdmin(open.id, approve, remarks.trim());
+      else await visitingCardApi.decideAdmin(open.id, approve, remarks.trim(), documentNumber.trim());
       setNotice(approve ? copy.approveDone : copy.rejectDone);
       close();
       await load();
@@ -158,6 +165,16 @@ export default function ReviewPanel({ mode, onChanged }) {
         {open && (
           <div className="flex flex-col gap-5">
             <RequisitionDetails row={open} showRequester />
+            {canDecide && mode === 'admin' && (
+              <TextInput
+                id="vc-document-number"
+                label="Document number (required to dispatch)"
+                placeholder="Enter the document number"
+                value={documentNumber}
+                onChange={(e) => { setDocumentNumber(e.target.value); setModalError(''); }}
+                maxLength={50}
+              />
+            )}
             {canDecide && (
               <label className="block">
                 <span className="mb-1.5 block text-sm font-medium text-gray-700">Remarks (required to reject)</span>

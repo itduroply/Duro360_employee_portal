@@ -38,6 +38,7 @@ export function mapRequisition(row) {
     adminDecision: row.admin_decision,
     adminRemarks: row.admin_remarks,
     adminDecidedAt: row.admin_decided_at,
+    documentNumber: row.document_number,
     createdAt: row.created_at,
   };
 }
@@ -76,8 +77,9 @@ export const visitingCardApi = {
     const { error } = await supabase.rpc('vc_decide_manager', { p_id: id, p_approve: approve, p_remarks: remarks || null });
     fail(error);
   },
-  async decideAdmin(id, complete, remarks) {
-    const { error } = await supabase.rpc('vc_decide_admin', { p_id: id, p_complete: complete, p_remarks: remarks || null });
+  // Dispatching (complete = true) needs the document number.
+  async decideAdmin(id, complete, remarks, documentNumber) {
+    const { error } = await supabase.rpc('vc_decide_admin', { p_id: id, p_complete: complete, p_remarks: remarks || null, p_document_number: documentNumber || null });
     fail(error);
   },
 

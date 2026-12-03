@@ -95,6 +95,7 @@ export function RequisitionDetails({ row, showRequester = false }) {
     ['Location', row.location],
     ['Official mobile', row.mobile],
     ['Email id', row.email],
+    row.documentNumber && ['Document number', row.documentNumber],
   ].filter(Boolean);
   return (
     <div className="flex flex-col gap-5">
