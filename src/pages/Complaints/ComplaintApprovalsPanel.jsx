@@ -34,6 +34,7 @@ const FIELD_LABEL = {
   amount: 'Amount',
   remarks: 'Remarks',
   branch_remarks: 'Branch remarks',
+  coordinator_remarks: 'Coordinator remarks',
   factory_response: 'Factory response',
   physical_visit: 'Physical visit',
   invoice_copy: 'Invoice copy',
@@ -598,6 +599,7 @@ export function ComplaintDetails({ complaint, onChanged, onStage }) {
           {complaint.installation_context && <Info label="Installation" value={complaint.installation_context} className="sm:col-span-2" />}
           <Info label="Dealer / Customer remarks" value={complaint.remarks} />
           <Info label="Branch remarks" value={complaint.branch_remarks} />
+          {complaint.coordinator_remarks && <Info label="Coordinator remarks" value={complaint.coordinator_remarks} className="sm:col-span-2" />}
           <Info label="Target close date" value={complaint.target_close_date ? formatDate(complaint.target_close_date) : ''} />
           <Info label="Actual close date" value={complaint.actual_close_date ? formatDate(complaint.actual_close_date) : ''} />
         </div>

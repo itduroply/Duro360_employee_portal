@@ -15,13 +15,16 @@ import { useAuth } from '../../context/AuthContext.jsx';
 import { downloadComplaint } from './printComplaint.js';
 import DealerAddresses, { addressesForPrint } from './DealerAddresses.jsx';
 import { useComplaintNatures } from './useComplaintNatures.js';
+import { DecisionForm, canDecide } from './ComplaintApprovalsPanel.jsx';
 
 // The complaint should close within 30 days of its date.
 export const CLOSE_WITHIN_DAYS = 30;
+// Site photographs needed to file a complaint.
+const MIN_PHOTOS = 3;
 const MAX_FILE_BYTES = 10 * 1024 * 1024; // matches the complaint-docs bucket limit
 const EMPTY_FORM = {
   origin: 'DEALER', sellingBranch: '', dealerCode: '', customerName: '', customerMobile: '', leadNumber: '', invoiceNo: '',
-  amount: '', installationContext: '', remarks: '', branchRemarks: '', factoryResponse: '', physicalVisit: 'NO', visitDate: '',
+  amount: '', installationContext: '', remarks: '', branchRemarks: '', coordinatorRemarks: '', factoryResponse: '', physicalVisit: 'NO', visitDate: '',
 };
 
 // "OTHERS: cracks at the edge" -> { nature: 'OTHERS', other: 'cracks at the edge' }
@@ -68,6 +71,7 @@ function formFromComplaint(c) {
       installationContext: c.installation_context || '',
       remarks: c.remarks || '',
       branchRemarks: c.branch_remarks || '',
+      coordinatorRemarks: c.coordinator_remarks || '',
       factoryResponse: c.factory_response || '',
       physicalVisit: c.physical_visit ? 'YES' : 'NO',
       visitDate: c.physical_visit_date || '',
@@ -657,6 +661,14 @@ function FileComplaintForm({ onReset }) {
   const coordinatorEdit = isEdit && Boolean(pageAccess?.isCoordinator) && Boolean(filedBy) && filedBy !== user?.id;
   const [fileUrls, setFileUrls] = useState({});
   const [done, setDone] = useState(null); // set once the complaint is saved: drives the success dialog
+  // Edit mode: the saved row (for the approver's Approve button), the "edited" dialog, the approve dialog.
+  const [savedRow, setSavedRow] = useState(null);
+  const [editedNotice, setEditedNotice] = useState(null);
+  const [approveOpen, setApproveOpen] = useState(false);
+  const [approvedMessage, setApprovedMessage] = useState('');
+  // An approver who opened Edit can also approve from here, while the complaint waits on them.
+  const canWriteCoordinatorRemarks = isEdit && (Boolean(pageAccess?.isCoordinator) || Boolean(user?.roles?.includes('SUPERADMIN')));
+  const canApproveHere = isEdit && Boolean(savedRow) && canDecide(savedRow, user, pageAccess);
   const [downloadError, setDownloadError] = useState('');
   const [downloading, setDownloading] = useState(false);
   async function download() {
@@ -735,6 +747,7 @@ function FileComplaintForm({ onReset }) {
             throw new Error('This complaint can no longer be edited. It is locked once an approver has decided on it.');
           }
           const saved = formFromComplaint(row);
+          setSavedRow(row);
           setFiledBy(row.filed_by || '');
           setForm(saved.form);
           setInvoiceFile(saved.invoiceFile);
@@ -995,7 +1008,12 @@ function FileComplaintForm({ onReset }) {
     }
     if (!(Number(form.amount) > 0)) e.amount = 'Enter the complaint amount.';
     if (invoiceFile.length === 0) e.invoiceFile = 'Attach the invoice copy (Duro).';
-    if (photos.length === 0) e.photos = 'Attach at least one site photograph.';
+    // Filing needs 3 site photographs. A saved complaint may keep fewer, but not none.
+    if (photos.length < (isEdit ? 1 : MIN_PHOTOS)) e.photos = isEdit ? 'Attach at least one site photograph.' : `Attach at least ${MIN_PHOTOS} site photographs.`;
+    // The Coordinator cannot change these two, so they are only required of the filer.
+    if (!coordinatorEdit && !form.remarks.trim()) e.remarks = 'Enter the Dealer / Customer remarks.';
+    if (!coordinatorEdit && !form.branchRemarks.trim()) e.branchRemarks = 'Enter the Branch remarks.';
+    if (isEdit && pageAccess?.isCoordinator && !form.coordinatorRemarks.trim()) e.coordinatorRemarks = 'Enter the Coordinator remarks.';
     // Older End-Customer complaints have no certificate, so only a new filing needs one.
     if (isEndCustomer && !isEdit && certificate.length === 0) e.certificate = 'Attach the guarantee certificate.';
     if (needsTermite && termite.length === 0) e.termite = 'Attach the termite certificate. Borer / termite is chosen as a nature of complaint.';
@@ -1045,12 +1063,27 @@ function FileComplaintForm({ onReset }) {
           certificate: isEndCustomer && certificate[0] ? certificate[0].path ?? certificate[0] : null,
           termite: needsTermite && termite[0] ? termite[0].path ?? termite[0] : null,
         });
-        toHistory({
-          notice: !result?.changed
-            ? 'Nothing changed.'
+        // The Coordinator remarks are saved by their own call, only by a Coordinator or Super Admin.
+        let remarksChanged = false;
+        if (canWriteCoordinatorRemarks && form.coordinatorRemarks.trim() !== String(savedRow?.coordinator_remarks ?? '').trim()) {
+          remarksChanged = await complaintsApi.setCoordinatorRemarks(editId, form.coordinatorRemarks.trim());
+        }
+        // Stay on this page. Read the complaint again so the version (and who it waits on) is current.
+        let fresh = null;
+        try {
+          fresh = await complaintsApi.get(editId);
+          if (fresh) setSavedRow(fresh);
+        } catch {
+          // The dialog still shows; the Approve button keeps the row from before.
+        }
+        setEditedNotice({
+          message: !result?.changed && !remarksChanged
+            ? 'Nothing was changed.'
             : result.rerouted
-              ? `Complaint ${result.complaintNo} updated. It now goes to ${result.waitingOn || 'a different approver'} for approval.`
-              : `Complaint ${result.complaintNo} updated.`,
+              ? `It now goes to ${result.waitingOn || 'a different approver'} for approval.`
+              : '',
+          changed: Boolean(result?.changed) || remarksChanged,
+          complaintNo: result?.complaintNo || editState.complaintNo,
         });
       } catch (err) {
         setSubmitError(err.message || 'The complaint could not be saved.');
@@ -1167,7 +1200,7 @@ function FileComplaintForm({ onReset }) {
   const steps = [
     { id: 'step-parties', letter: 'A', title: 'Dealer', done: partiesDone },
     { id: 'step-invoice', letter: 'B', title: 'Invoice & amount', done: Boolean(form.invoiceNo) && involvedLines.length > 0 && Number(form.amount) > 0 },
-    { id: 'step-evidence', letter: 'C', title: 'Evidence', done: invoiceFile.length > 0 && photos.length > 0 && (!isEndCustomer || isEdit || certificate.length > 0) && (!needsTermite || termite.length > 0) },
+    { id: 'step-evidence', letter: 'C', title: 'Evidence', done: invoiceFile.length > 0 && photos.length >= (isEdit ? 1 : MIN_PHOTOS) && (!isEndCustomer || isEdit || certificate.length > 0) && (!needsTermite || termite.length > 0) },
   ];
 
   if (isEdit && (editState.loading || editState.error)) {
@@ -1538,9 +1571,9 @@ function FileComplaintForm({ onReset }) {
                 id="complaint-photos-file"
                 readOnly={coordinatorEdit}
                 urls={fileUrls}
-                label={<Req note="(1 to 5)">Site Photographs</Req>}
+                label={<Req note={isEdit ? '(1 to 5)' : '(3 to 5)'}>Site Photographs</Req>}
                 title="Attach photo"
-                hint="JPEG or PNG · up to 5 photos"
+                hint={isEdit ? 'JPEG or PNG · up to 5 photos' : 'JPEG or PNG · at least 3, up to 5 photos'}
                 accept="image/jpeg,image/png"
                 multiple
                 maxFiles={5}
@@ -1597,30 +1630,46 @@ function FileComplaintForm({ onReset }) {
               />
             </div> */}
             <div>
-              <label htmlFor="complaint-remarks" className={LABEL}>Dealer / Customer Remarks</label>
+              <label htmlFor="complaint-remarks" className={LABEL}><Req>Dealer / Customer Remarks</Req></label>
               <textarea
                 id="complaint-remarks"
                 rows={2}
-                placeholder="Optional"
                 value={form.remarks}
                 disabled={coordinatorEdit}
                 onChange={(e) => set('remarks', e.target.value)}
-                className={textareaClass}
+                className={`${textareaClass} ${errors.remarks ? '!border-error-300' : ''}`}
               />
+              {errors.remarks && <p className={HINT_ERROR}>{errors.remarks}</p>}
             </div>
-            <div>
-              <label htmlFor="complaint-branch-remarks" className={LABEL}>Branch Remarks</label>
+            <div id="complaint-branchRemarks">
+              <label htmlFor="complaint-branch-remarks" className={LABEL}><Req>Branch Remarks</Req></label>
               <textarea
                 id="complaint-branch-remarks"
                 rows={2}
                 maxLength={2000}
-                placeholder="Optional"
                 value={form.branchRemarks}
                 disabled={coordinatorEdit}
                 onChange={(e) => set('branchRemarks', e.target.value)}
-                className={textareaClass}
+                className={`${textareaClass} ${errors.branchRemarks ? '!border-error-300' : ''}`}
               />
+              {errors.branchRemarks && <p className={HINT_ERROR}>{errors.branchRemarks}</p>}
             </div>
+            {isEdit && (
+              <div id="complaint-coordinatorRemarks">
+                <label htmlFor="complaint-coordinator-remarks" className={LABEL}>{pageAccess?.isCoordinator ? <Req>Coordinator Remarks</Req> : 'Coordinator Remarks'}</label>
+                <textarea
+                  id="complaint-coordinator-remarks"
+                  rows={2}
+                  maxLength={2000}
+                  placeholder={canWriteCoordinatorRemarks ? '' : 'Written by the Complaint Coordinator'}
+                  value={form.coordinatorRemarks}
+                  disabled={!canWriteCoordinatorRemarks}
+                  onChange={(e) => set('coordinatorRemarks', e.target.value)}
+                  className={`${textareaClass} ${errors.coordinatorRemarks ? '!border-error-300' : ''}`}
+                />
+                {errors.coordinatorRemarks && <p className={HINT_ERROR}>{errors.coordinatorRemarks}</p>}
+              </div>
+            )}
 
             {/* <div className="md:col-span-2">
               <FileDrop
@@ -1640,14 +1689,19 @@ function FileComplaintForm({ onReset }) {
 
         <div className="sticky bottom-3 z-10 flex flex-col gap-3 rounded-2xl border border-gray-200 bg-white/95 p-3 shadow-theme-md backdrop-blur sm:flex-row sm:items-center sm:justify-between sm:px-5">
           <div className="min-w-0 flex-1">
-            {submitError ? <Alert variant="error">{submitError}</Alert> : <p className="text-theme-sm text-gray-500">{isEdit ? 'Check the details, then save the changes.' : 'Check the details, then register the complaint.'}</p>}
+            {submitError ? <Alert variant="error">{submitError}</Alert> : <p className="text-theme-sm text-gray-500">{isEdit ? 'Check the details, then save the edit.' : 'Check the details, then register the complaint.'}</p>}
           </div>
           <div className="flex shrink-0 gap-3">
             <Button type="button" variant="secondary" onClick={() => toHistory()} disabled={isSaving}>
               Cancel
             </Button>
+            {canApproveHere && (
+              <Button type="button" variant="danger" onClick={() => setApproveOpen(true)} disabled={isSaving}>
+                Approve
+              </Button>
+            )}
             <Button type="submit" isLoading={isSaving}>
-              {isEdit ? 'Save changes' : 'Register Complaint'}
+              {isEdit ? 'Save edit' : 'Register Complaint'}
             </Button>
           </div>
         </div>
@@ -1678,6 +1732,65 @@ function FileComplaintForm({ onReset }) {
             {downloadError && <Alert variant="error">{downloadError}</Alert>}
           </div>
         )}
+      </Modal>
+
+      <Modal
+        open={Boolean(editedNotice)}
+        onClose={() => setEditedNotice(null)}
+        title="Complaint edited"
+        subtitle={editedNotice?.complaintNo ? `Complaint ${editedNotice.complaintNo}` : ''}
+        icon={<Svg className="h-5 w-5">{CHECK}</Svg>}
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setEditedNotice(null)}>Stay on this page</Button>
+            {canApproveHere && (
+              <Button variant="danger" onClick={() => { setEditedNotice(null); setApproveOpen(true); }}>Approve</Button>
+            )}
+          </>
+        }
+      >
+        {editedNotice && (
+          <div className="flex flex-col items-center gap-3 text-center">
+            <span className="flex h-14 w-14 items-center justify-center rounded-full bg-success-500 text-white shadow-theme-sm">
+              <Svg className="h-7 w-7">{CHECK}</Svg>
+            </span>
+            <p className="text-theme-base font-semibold text-gray-800">
+              {editedNotice.changed ? 'Complaint is edited successfully' : 'Nothing was changed'}
+            </p>
+            {editedNotice.changed && editedNotice.message && <p className="text-theme-sm text-gray-600">{editedNotice.message}</p>}
+          </div>
+        )}
+      </Modal>
+
+      <Modal
+        open={approveOpen && Boolean(savedRow)}
+        size="wide"
+        onClose={() => setApproveOpen(false)}
+        title="Approve complaint"
+        subtitle={savedRow ? `Complaint ${savedRow.complaint_no}` : ''}
+      >
+        {savedRow && (
+          <>
+            <p className="text-theme-sm text-gray-600">Changes you typed on this page and did not save are not part of this decision. Use Save edit first.</p>
+            <DecisionForm
+              complaint={savedRow}
+              onDone={(result) => {
+                setApproveOpen(false);
+                setApprovedMessage(result?.message || 'The complaint is approved.');
+              }}
+            />
+          </>
+        )}
+      </Modal>
+
+      <Modal
+        open={Boolean(approvedMessage)}
+        onClose={() => toHistory()}
+        title="Decision saved"
+        icon={<Svg className="h-5 w-5">{CHECK}</Svg>}
+        footer={<Button onClick={() => toHistory()}>{backLabel}</Button>}
+      >
+        <p className="text-center text-theme-sm text-gray-600">{approvedMessage}</p>
       </Modal>
     </ModulePage>
   );

@@ -17,7 +17,7 @@ const COLUMNS =
   'installation_context, remarks, invoice_path, photo_paths, extra_paths, ' +
   'current_approver_id, current_approver_name, manager_level, requested_level, rejection_reason, approved_at';
 // Added by migrations 20261124120000_complaint_register_details.sql and 20261124130000_complaint_edit.sql.
-const DETAIL_COLUMNS = ', lead_number, complaint_date, dealer_mobile, dealer_email, physical_visit, physical_visit_date, manufacturing_factory, version, edited_at, edited_by_name, branch_remarks, factory_response, target_close_date, actual_close_date, cn_number, cn_path, closed_at';
+const DETAIL_COLUMNS = ', lead_number, coordinator_remarks, complaint_date, dealer_mobile, dealer_email, physical_visit, physical_visit_date, manufacturing_factory, version, edited_at, edited_by_name, branch_remarks, factory_response, target_close_date, actual_close_date, cn_number, cn_path, closed_at';
 
 // A complaint value above this goes to the factory team after the reporting
 // manager and before the level approver. Same figure as complaint_factory_threshold() in the database.
@@ -398,6 +398,12 @@ export const complaintsApi = {
       .order('edited_at');
     fail(error);
     return data ?? [];
+  },
+  // The Coordinator's remarks on the edit page. Returns true when they changed.
+  async setCoordinatorRemarks(id, remarks) {
+    const { data, error } = await supabase.rpc('complaint_set_coordinator_remarks', { p_complaint: id, p_remarks: remarks });
+    fail(error);
+    return Boolean(data);
   },
   // The approver's own comment, after they approved.
   async editComment(id, comment) {
