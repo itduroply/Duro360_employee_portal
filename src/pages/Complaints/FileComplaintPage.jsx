@@ -15,7 +15,7 @@ import { useAuth } from '../../context/AuthContext.jsx';
 import { downloadComplaint } from './printComplaint.js';
 import DealerAddresses, { addressesForPrint } from './DealerAddresses.jsx';
 import { useComplaintNatures } from './useComplaintNatures.js';
-import { DecisionForm, canDecide } from './ComplaintApprovalsPanel.jsx';
+import { DecisionForm, canDecide, describeEdit } from './ComplaintApprovalsPanel.jsx';
 
 // The complaint should close within 30 days of its date.
 export const CLOSE_WITHIN_DAYS = 30;
@@ -509,6 +509,9 @@ function InvoiceLines({ invoiceNo, lines, isLoading, error, defects, onChange, l
   );
 }
 
+// The quantity of an addable product that is still free. Older databases do not send qty_left.
+const leftOf = (l) => (l.qty_left != null ? Number(l.qty_left) : l.quantity != null ? Number(l.quantity) : null);
+
 // Rows added while editing: the same columns as the product table above. The product is picked
 // inside the row from the other products of the invoice, and fills in thickness, size and quantity.
 function AddedRows({ rows, addable, defects, onKey, onChange, onRemove, errors }) {
@@ -537,7 +540,9 @@ function AddedRows({ rows, addable, defects, onKey, onChange, onRemove, errors }
               const d = defects[r.rid] || {};
               const err = errors?.[r.rid] || {};
               const size = line ? sizeLabel(line) : { main: '—' };
-              const overSupplied = line?.quantity != null && Number(d.qty) > Number(line.quantity);
+              // What can still be added: supplied minus what the complaint already holds for this product.
+              const left = line ? leftOf(line) : null;
+              const overSupplied = left != null && Number(d.qty) > left;
               const choices = addable.filter((l) => l.line_key === r.key || !rows.some((o) => o.key === l.line_key));
               return (
                 <tr key={r.rid} className={line ? 'bg-brand-25' : ''}>
@@ -551,7 +556,7 @@ function AddedRows({ rows, addable, defects, onKey, onChange, onRemove, errors }
                       <option value="">— select a product —</option>
                       {choices.map((l) => (
                         <option key={l.line_key} value={l.line_key}>
-                          {l.item_name}
+                          {l.item_name}{leftOf(l) != null && Number(l.qty_left) < Number(l.quantity) ? ` (${Number(leftOf(l)).toLocaleString('en-IN')} left)` : ''}
                         </option>
                       ))}
                     </Select>
@@ -560,12 +565,17 @@ function AddedRows({ rows, addable, defects, onKey, onChange, onRemove, errors }
                   </td>
                   <td className={`${cell} whitespace-nowrap text-gray-700`}>{line?.thickness != null ? `${trimNumber(line.thickness)} mm` : '—'}</td>
                   <td className={`${cell} whitespace-nowrap text-gray-700`}>{size.main}</td>
-                  <td className={`${cell} whitespace-nowrap font-medium text-gray-800`}>{line?.quantity != null ? Number(line.quantity).toLocaleString('en-IN') : '—'}</td>
+                  <td className={`${cell} whitespace-nowrap font-medium text-gray-800`}>
+                    {line?.quantity != null ? Number(line.quantity).toLocaleString('en-IN') : '—'}
+                    {left != null && Number(left) < Number(line.quantity) && (
+                      <span className="mt-0.5 block text-theme-xs font-normal text-gray-500">{Number(left).toLocaleString('en-IN')} left</span>
+                    )}
+                  </td>
                   <td className={`${cell} w-28`}>
                     <input
                       type="number"
                       min="0"
-                      max={line?.quantity != null ? Math.floor(Number(line.quantity)) : undefined}
+                      max={left != null ? Math.floor(Number(left)) : undefined}
                       step="1"
                       inputMode="numeric"
                       placeholder="0"
@@ -575,7 +585,7 @@ function AddedRows({ rows, addable, defects, onKey, onChange, onRemove, errors }
                       className={`${INPUT} ${err.qty || overSupplied ? INPUT_ERROR : INPUT_OK}`}
                     />
                     {overSupplied ? (
-                      <p className={HINT_ERROR}>Defective qty cannot be more than Qty Supplied ({Number(line.quantity).toLocaleString('en-IN')}).</p>
+                      <p className={HINT_ERROR}>Defective qty cannot be more than the quantity left ({Number(left).toLocaleString('en-IN')}).</p>
                     ) : (
                       err.qty && <p className={HINT_ERROR}>{err.qty}</p>
                     )}
@@ -670,6 +680,24 @@ function FileComplaintForm({ onReset }) {
   // An approver who opened Edit can also approve from here, while the complaint waits on them.
   const canWriteCoordinatorRemarks = isEdit && (Boolean(pageAccess?.isCoordinator) || Boolean(user?.roles?.includes('SUPERADMIN')));
   const canApproveHere = isEdit && Boolean(savedRow) && canDecide(savedRow, user, pageAccess);
+  // The remark of the person who holds the complaint now (manager, level, factory or accounts). The
+  // Coordinator uses the Coordinator remarks box above. It is saved with the Save button, without a decision.
+  const stageRemarkBox = canApproveHere && savedRow?.status !== 'PENDING_COORDINATOR';
+  const stageRemarkLabel = savedRow?.status === 'PENDING_ACCOUNTS' ? 'Accounts remarks' : savedRow?.status === 'PENDING_FACTORY' ? 'Factory remarks' : 'Manager remarks';
+  const [stageRemark, setStageRemark] = useState('');
+  const savedStatus = savedRow?.status;
+  useEffect(() => {
+    if (!isEdit || !editId || !savedStatus) return;
+    let cancelled = false;
+    complaintsApi.savedRemarks(editId).then((list) => {
+      if (cancelled) return;
+      const mine = list.find((r) => `PENDING_${r.stage}` === savedStatus);
+      if (mine) setStageRemark(mine.remarks);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [isEdit, editId, savedStatus]);
   const [downloadError, setDownloadError] = useState('');
   const [downloading, setDownloading] = useState(false);
   async function download() {
@@ -932,8 +960,8 @@ function FileComplaintForm({ onReset }) {
   function addRow() {
     if (addable === undefined) return;
     if (addable === null) return setAddNote('Could not load the other products of this invoice. Please try again later.');
-    if (addable.length === 0) return setAddNote('This invoice has only one product, so there is nothing more to add.');
-    if (addable.length <= addRows.length) return setAddNote('All the other products of this invoice are already added.');
+    if (addable.length === 0) return setAddNote('Nothing is left to add. Every product of this invoice is already used in this complaint, for its full quantity.');
+    if (addable.length <= addRows.length) return setAddNote('All the remaining products of this invoice are already added.');
     setAddNote('');
     setAddRows((rows) => [...rows, { rid: `r${Date.now()}${rows.length}`, key: '' }]);
   }
@@ -995,7 +1023,7 @@ function FileComplaintForm({ onReset }) {
         const le = {};
         if (!line) le.product = 'Select the product.';
         if (!(Number(d.qty) > 0) || !Number.isInteger(Number(d.qty))) le.qty = 'Enter a whole number above zero.';
-        else if (line?.quantity != null && Number(d.qty) > Number(line.quantity)) le.qty = `Defective qty cannot be more than Qty Supplied (${Number(line.quantity)}).`;
+        else if (line && leftOf(line) != null && Number(d.qty) > leftOf(line)) le.qty = `Defective qty cannot be more than the quantity left (${leftOf(line)}).`;
         if (!d.primary) le.primary = 'Select the primary nature.';
         if (d.primary === OTHER && !String(d.primaryOther ?? '').trim()) le.primaryOther = 'Write the other reason.';
         if (d.secondary === OTHER && !String(d.secondaryOther ?? '').trim()) le.secondaryOther = 'Write the other reason.';
@@ -1038,6 +1066,8 @@ function FileComplaintForm({ onReset }) {
     setSubmitError('');
     setIsSaving(true);
     if (isEdit) {
+      // The version of the complaint before this save, to find the edits made by it.
+      const versionBefore = Number(savedRow?.version ?? 0);
       try {
         const result = await complaintsApi.update({
           id: editId,
@@ -1066,22 +1096,50 @@ function FileComplaintForm({ onReset }) {
           photos: photos.map((f) => f.path ?? f),
           extras: extras.map((f) => f.path ?? f),
           certificate: isEndCustomer && certificate[0] ? certificate[0].path ?? certificate[0] : null,
-          termite: needsTermite && termite[0] ? termite[0].path ?? termite[0] : null,
+          termite: needsTermite ? termite.map((f) => f.path ?? f) : [],
         });
         // The Coordinator remarks are saved by their own call, only by a Coordinator or Super Admin.
         let remarksChanged = false;
         if (canWriteCoordinatorRemarks && form.coordinatorRemarks.trim() !== String(savedRow?.coordinator_remarks ?? '').trim()) {
           remarksChanged = await complaintsApi.setCoordinatorRemarks(editId, form.coordinatorRemarks.trim());
         }
+        // Save only (no decision): keep the remark of this stage, so the filer sees who saved it and when.
+        let remarkSaved = false;
+        if (mode === 'SAVE' && canApproveHere) {
+          const text = savedRow?.status === 'PENDING_COORDINATOR' ? form.coordinatorRemarks.trim() : stageRemark.trim();
+          if (text) {
+            // The edits made in this save (from the edit history) go with the remark.
+            let changes = [];
+            try {
+              const log = await complaintsApi.editLog(editId);
+              changes = log.filter((e) => e.kind === 'COMPLAINT' && e.version > versionBefore).flatMap((e) => describeEdit(e.changes));
+            } catch {
+              // The remark is still saved without the list.
+            }
+            await complaintsApi.saveRemark(editId, text, changes);
+            remarkSaved = true;
+          }
+        }
         // Stay on this page. Read the complaint again so the version (and who it waits on) is current.
         let fresh = null;
         try {
           fresh = await complaintsApi.get(editId);
-          if (fresh) setSavedRow(fresh);
+          if (fresh) {
+            setSavedRow(fresh);
+            // The products added in this save are now part of the complaint. Show them in the main
+            // table, clear the "add" rows, and read again which products of the invoice are left.
+            const again = formFromComplaint(fresh);
+            setLines(again.lines);
+            setDefects(again.defects);
+            setAddRows([]);
+            setAddedDefects({});
+            setAddNote('');
+            complaintsApi.addableLines(editId).then(setAddable).catch(() => setAddable(null));
+          }
         } catch {
           // The dialog still shows; the Approve button keeps the row from before.
         }
-        if (mode) {
+        if (mode === 'APPROVED' || mode === 'REJECTED') {
           // The Coordinator's decision uses the Coordinator remarks typed on this page.
           const byCoordinator = canWriteCoordinatorRemarks && fresh?.status === 'PENDING_COORDINATOR';
           if (byCoordinator) {
@@ -1100,17 +1158,21 @@ function FileComplaintForm({ onReset }) {
           }
           // Other approvers need to give a remark or reason first, so the decision box opens.
           if (fresh) {
+            // What was typed in the remarks box goes into the decision box.
+            if (stageRemarkBox && stageRemark.trim()) await complaintsApi.saveRemark(editId, stageRemark.trim());
             setApproveOpen(true);
             return;
           }
         }
         setEditedNotice({
-          message: !result?.changed && !remarksChanged
+          message: !result?.changed && !remarksChanged && !remarkSaved
             ? 'Nothing was changed.'
             : result.rerouted
               ? `It now goes to ${result.waitingOn || 'a different approver'} for approval.`
-              : '',
-          changed: Boolean(result?.changed) || remarksChanged,
+              : remarkSaved
+                ? 'Your remarks are saved. The complaint filer can see them. The complaint is still with you for a decision.'
+                : '',
+          changed: Boolean(result?.changed) || remarksChanged || remarkSaved,
           complaintNo: result?.complaintNo || editState.complaintNo,
         });
       } catch (err) {
@@ -1148,7 +1210,7 @@ function FileComplaintForm({ onReset }) {
         photoFiles: photos,
         extraFiles: extras,
         certificateFile: isEndCustomer ? certificate[0] : null,
-        termiteFile: needsTermite ? termite[0] : null,
+        termiteFiles: needsTermite ? termite : [],
       });
       // The complaint is saved and routed. The look-up only names who it waits on.
       let message = 'It is with the approver now.';
@@ -1201,7 +1263,7 @@ function FileComplaintForm({ onReset }) {
         photoNames: photos.map((f) => f.name),
         extraNames: extras.map((f) => f.name),
         certificateName: isEndCustomer ? certificate[0]?.name || '' : '',
-        termiteName: needsTermite ? termite[0]?.name || '' : '',
+        termiteName: needsTermite ? termite.map((f) => f.name).filter(Boolean).join(', ') : '',
         installation: form.installationContext.trim(),
         filedAt: '',
         status: 'Registered',
@@ -1634,10 +1696,12 @@ function FileComplaintForm({ onReset }) {
                   id="complaint-termite-file"
                 readOnly={coordinatorEdit}
                 urls={fileUrls}
-                  label={<Req>Termite Certificate</Req>}
+                  label={<Req note="(1 to 5)">Termite Certificate</Req>}
                   title="Attach termite certificate"
-                  hint="PDF or image · one file only"
+                  hint="PDF or image · up to 5 files"
                   accept="application/pdf,image/jpeg,image/png"
+                  multiple
+                  maxFiles={5}
                   files={termite}
                   onChange={(f) => (setTermite(f), setErrors((e) => ({ ...e, termite: undefined })))}
                   onReject={(m) => setErrors((e) => ({ ...e, termite: m }))}
@@ -1698,6 +1762,20 @@ function FileComplaintForm({ onReset }) {
                 {errors.coordinatorRemarks && <p className={HINT_ERROR}>{errors.coordinatorRemarks}</p>}
               </div>
             )}
+            {stageRemarkBox && (
+              <div id="complaint-stageRemark">
+                <label htmlFor="complaint-stage-remark" className={LABEL}>{stageRemarkLabel}</label>
+                <textarea
+                  id="complaint-stage-remark"
+                  rows={2}
+                  maxLength={2000}
+                  placeholder="Optional. Save keeps it without a decision. The complaint filer can see it."
+                  value={stageRemark}
+                  onChange={(e) => setStageRemark(e.target.value)}
+                  className={textareaClass}
+                />
+              </div>
+            )}
 
             {/* <div className="md:col-span-2">
               <FileDrop
@@ -1728,10 +1806,13 @@ function FileComplaintForm({ onReset }) {
                 <Button type="button" variant="danger" onClick={(e) => handleSubmit(e, 'REJECTED')} disabled={isSaving}>
                   Save and Reject
                 </Button>
+                <Button type="button" variant="secondary" onClick={(e) => handleSubmit(e, 'SAVE')} disabled={isSaving}>
+                  Save
+                </Button>
               </>
             ) : (
               <Button type="submit" isLoading={isSaving}>
-                {isEdit ? 'Save edit' : 'Register Complaint'}
+                {isEdit ? 'Save' : 'Register Complaint'}
               </Button>
             )}
             <Button type="button" variant="secondary" onClick={() => toHistory()} disabled={isSaving}>

@@ -56,7 +56,7 @@ const REMARK_NAME = {
 const shown = (v) => (v === null || v === undefined || v === '' ? '—' : String(v));
 
 // One edit from complaint_edit_log as short lines of text: "Amount: 5000 → 6500".
-function describeEdit(changes) {
+export function describeEdit(changes) {
   const out = [];
   Object.entries(changes || {}).forEach(([key, value]) => {
     if (key === 'lines') {
@@ -328,6 +328,8 @@ export function StageTag({ text }) {
 export function ComplaintDetails({ complaint, onChanged, onStage }) {
   const [files, setFiles] = useState([]);
   const [decisions, setDecisions] = useState([]);
+  // Remarks saved by an approver who has not decided yet.
+  const [savedRemarks, setSavedRemarks] = useState([]);
   const [rights, setRights] = useState(null);
   const [editLog, setEditLog] = useState([]);
   // Who the manager and level steps will go to. Empty until the route function is in the database.
@@ -360,6 +362,7 @@ export function ComplaintDetails({ complaint, onChanged, onStage }) {
     let cancelled = false;
     complaintsApi.fileLinks(complaint).then((list) => !cancelled && setFiles(list)).catch(() => {});
     complaintsApi.decisions(complaint.id).then((list) => !cancelled && setDecisions(list)).catch(() => {});
+    complaintsApi.savedRemarks(complaint.id).then((list) => !cancelled && setSavedRemarks(list));
     complaintsApi.routePreview(complaint.id).then((r) => !cancelled && setRoute(r)).catch(() => !cancelled && setRoute(null));
     // Before the edit migration is applied these fail; the edit parts then stay hidden.
     complaintsApi
@@ -488,6 +491,31 @@ export function ComplaintDetails({ complaint, onChanged, onStage }) {
                     {d.decision === 'APPROVED' && REMARK_NAME[d.stage] && <span className="font-semibold">{REMARK_NAME[d.stage]}: </span>}
                     {d.reason}
                   </p>
+                )}
+              </div>
+            ))}
+          </div>
+        </Section>
+      )}
+
+      {savedRemarks.length > 0 && (
+        <Section title="Saved remarks" hint="Saved by the approver. The decision is not taken yet.">
+          <div className="space-y-2">
+            {savedRemarks.map((r) => (
+              <div key={r.id} className="rounded-xl border border-warning-200 bg-warning-50 p-3 text-theme-sm">
+                <p className="font-semibold text-gray-800">
+                  Saved by {r.author_name || '—'} ({stageName(r.stage, r.manager_level)}) · {formatDateTime(r.saved_at)}
+                </p>
+                <p className="mt-1 whitespace-pre-wrap text-gray-700">{r.remarks}</p>
+                {Array.isArray(r.changes) && r.changes.length > 0 && (
+                  <>
+                    <p className="mt-2 font-semibold text-gray-800">Changes saved</p>
+                    <ul className="mt-1 list-disc space-y-0.5 pl-5 text-gray-700">
+                      {r.changes.map((line, i) => (
+                        <li key={i}>{line}</li>
+                      ))}
+                    </ul>
+                  </>
                 )}
               </div>
             ))}
@@ -667,6 +695,44 @@ export function DecisionForm({ complaint, onDone, onCancel }) {
   useEffect(() => {
     if (manager || factory) complaintsApi.bands().then(setBands).catch(() => setBands([]));
   }, [manager, factory]);
+
+  // A remark saved earlier at this stage (without a decision) fills the box.
+  const [savedInfo, setSavedInfo] = useState(null);
+  const [saveNote, setSaveNote] = useState('');
+  useEffect(() => {
+    let cancelled = false;
+    complaintsApi.savedRemarks(complaint.id).then((list) => {
+      if (cancelled) return;
+      const mine = list.find((r) => `PENDING_${r.stage}` === status);
+      if (mine) {
+        setSavedInfo(mine);
+        setText((t) => t || mine.remarks);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [complaint.id, status]);
+
+  // Save the remark only. The complaint stays here and the filer sees the remark.
+  async function saveOnly() {
+    if (!text.trim()) {
+      setError('Write a remark to save.');
+      return;
+    }
+    setBusy(true);
+    setError('');
+    setSaveNote('');
+    try {
+      const row = await complaintsApi.saveRemark(complaint.id, text.trim());
+      setSavedInfo(row);
+      setSaveNote('Saved. The complaint filer can see your remark. The complaint is still waiting for your decision.');
+    } catch (err) {
+      setError(err.message || 'The remark could not be saved.');
+    } finally {
+      setBusy(false);
+    }
+  }
 
   function toggleCriterion(code) {
     setCriteria((prev) => {
@@ -879,12 +945,21 @@ export function DecisionForm({ complaint, onDone, onCancel }) {
         />
       </div>
       {hasCriteria && <p className="mt-3 text-theme-xs text-gray-500">A rejection criterion is ticked, so only Reject is possible.</p>}
+      {savedInfo && (
+        <p className="mt-3 text-theme-xs text-gray-500">
+          Saved by {savedInfo.author_name || '—'} on {formatDateTime(savedInfo.saved_at)}. Not decided yet.
+        </p>
+      )}
+      {saveNote && <Alert variant="success" className="mt-3">{saveNote}</Alert>}
       <div className="mt-4 flex flex-wrap gap-3">
         <Button variant="primary" onClick={() => run('APPROVED')} disabled={busy || hasCriteria} isLoading={busy}>
           Approve
         </Button>
         <Button variant="danger" onClick={() => run('REJECTED')} disabled={busy}>
           Reject
+        </Button>
+        <Button variant="secondary" onClick={saveOnly} disabled={busy}>
+          Save
         </Button>
         {onCancel && (
           <Button variant="secondary" onClick={onCancel} disabled={busy}>

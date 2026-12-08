@@ -189,20 +189,21 @@ export const complaintsApi = {
   // Uploads every file to <new id>/, then registers the complaint. A new id is
   // made on every attempt, so a retry never collides with files left by a
   // failed one. Returns the complaint number.
-  async file({ invoiceFile, photoFiles, extraFiles, certificateFile, termiteFile, branchRemarks, factoryResponse, ...complaint }) {
+  async file({ invoiceFile, photoFiles, extraFiles, certificateFile, termiteFiles, branchRemarks, factoryResponse, ...complaint }) {
     const id = crypto.randomUUID();
     const invoicePath = `${id}/invoice.${extension(invoiceFile)}`;
     const photoPaths = photoFiles.map((f, i) => `${id}/photo-${i + 1}.${extension(f)}`);
     const docPaths = extraFiles.map((f, i) => `${id}/document-${i + 1}.${extension(f)}`);
     // The guarantee certificate (End-Customer) is kept first in extra_paths.
     const certPath = certificateFile ? `${id}/${CERT_PREFIX}.${extension(certificateFile)}` : null;
-    const termitePath = termiteFile ? `${id}/${TERMITE_PREFIX}.${extension(termiteFile)}` : null;
-    const extraPaths = [...(certPath ? [certPath] : []), ...(termitePath ? [termitePath] : []), ...docPaths];
+    // More than one termite certificate is allowed.
+    const termitePaths = (termiteFiles ?? []).map((f, i) => `${id}/${TERMITE_PREFIX}-${i + 1}.${extension(f)}`);
+    const extraPaths = [...(certPath ? [certPath] : []), ...termitePaths, ...docPaths];
     const uploads = [
       [invoicePath, invoiceFile],
       ...photoPaths.map((p, i) => [p, photoFiles[i]]),
       ...(certPath ? [[certPath, certificateFile]] : []),
-      ...(termitePath ? [[termitePath, termiteFile]] : []),
+      ...termitePaths.map((p, i) => [p, termiteFiles[i]]),
       ...docPaths.map((p, i) => [p, extraFiles[i]]),
     ];
 
@@ -413,6 +414,24 @@ export const complaintsApi = {
     fail(error);
     return Boolean(data);
   },
+  // Saves the remark of the stage the complaint is in, without deciding. An empty remark removes it.
+  // Migration 20261208120000_complaint_saved_remarks.sql.
+  // `changes` is a list of short lines ("Amount: 5000 → 6500") saved with the remark.
+  async saveRemark(id, remarks, changes = []) {
+    const { data, error } = await supabase.rpc('complaint_save_remark', { p_complaint: id, p_remarks: remarks, p_changes: changes });
+    fail(error);
+    return data;
+  },
+  // The remarks saved so far on a complaint that are not decided yet. Empty before the migration is applied.
+  async savedRemarks(id) {
+    const { data, error } = await supabase
+      .from('complaint_saved_remark')
+      .select('id, stage, manager_level, remarks, changes, author_name, saved_at')
+      .eq('complaint_id', id)
+      .order('saved_at');
+    if (error) return [];
+    return data ?? [];
+  },
   // The approver's own comment, after they approved.
   async editComment(id, comment) {
     const { data, error } = await supabase.rpc('complaint_edit_comment', { p_complaint: id, p_comment: comment });
@@ -437,7 +456,7 @@ export const complaintsApi = {
     for (const f of photos) photoPaths.push(await store(f, 'photo'));
     const extraPaths = [];
     if (certificate) extraPaths.push(await store(certificate, CERT_PREFIX));
-    if (termite) extraPaths.push(await store(termite, TERMITE_PREFIX));
+    for (const f of termite ?? []) extraPaths.push(await store(f, TERMITE_PREFIX));
     for (const f of extras) extraPaths.push(await store(f, 'document'));
 
     const { data, error } = await supabase.rpc('complaint_update', {

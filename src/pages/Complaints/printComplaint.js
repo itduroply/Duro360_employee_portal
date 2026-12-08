@@ -74,7 +74,7 @@ export function complaintToPrint(row, statusLabel, extra = {}) {
     invoiceFileName: fileName(row.invoice_path),
     photoNames: (row.photo_paths || []).map(fileName),
     extraNames: (row.extra_paths || []).filter((p) => !fileName(p).startsWith('guarantee-certificate') && !fileName(p).startsWith('termite-certificate')).map(fileName),
-    termiteName: (row.extra_paths || []).map(fileName).find((n) => n.startsWith('termite-certificate')) || '',
+    termiteName: (row.extra_paths || []).map(fileName).filter((n) => n.startsWith('termite-certificate')).join(', '),
     certificateName: (row.extra_paths || []).map(fileName).find((n) => n.startsWith('guarantee-certificate')) || '',
     remarks: row.remarks,
     branchRemarks: row.branch_remarks,
