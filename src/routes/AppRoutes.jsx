@@ -23,7 +23,7 @@ const OrdersPage = lazy(() => import('../pages/Orders/OrdersPage.jsx'));
 const InvoicesPage = lazy(() => import('../pages/Invoices/InvoicesPage.jsx'));
 const PaymentsPage = lazy(() => import('../pages/Payments/PaymentsPage.jsx'));
 const OutstandingPage = lazy(() => import('../pages/Outstanding/OutstandingPage.jsx'));
-const SchemesPage = lazy(() => import('../pages/Schemes/SchemesPage.jsx'));
+// const SchemesPage = lazy(() => import('../pages/Schemes/SchemesPage.jsx'));
 const CreditApprovalPage = lazy(() => import('../modules/creditApproval/CreditApprovalPage.jsx'));
 const WarrantyPage = lazy(() => import('../pages/Warranty/WarrantyPage.jsx'));
 const CertificatePrintPage = lazy(() => import('../pages/Warranty/CertificatePrintPage.jsx'));
@@ -58,7 +58,7 @@ function moduleRoutes() {
     <Route key="invoices" path="invoices" element={<InvoicesPage />} />,
     <Route key="payments" path="payments" element={<PaymentsPage />} />,
     <Route key="outstanding" path="outstanding" element={<OutstandingPage />} />,
-    <Route key="schemes" path="schemes" element={<SchemesPage />} />,
+    // <Route key="schemes" path="schemes" element={<SchemesPage />} />,
     <Route key="dealer-unlocking" path="dealer-unlocking" element={<CreditApprovalPage />} />,
     <Route key="warranty" path="warranty" element={<WarrantyPage />} />,
     // <Route key="documents" path="documents" element={<DocumentsPage />} />,

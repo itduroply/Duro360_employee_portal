@@ -8,7 +8,8 @@ export const SIDEBAR_FEATURES = [
   // { key: 'invoices', label: 'Invoices', path: 'invoices', implemented: true },
   // { key: 'payments', label: 'Payments', path: 'payments', implemented: true },
   // { key: 'outstanding', label: 'Outstanding', path: 'outstanding', implemented: true },
-  { key: 'schemes', label: 'Schemes', path: 'schemes', implemented: true },
+  // Schemes hidden for now (sidebar, Users permissions, route, Reports). Restore all four to bring it back.
+  // { key: 'schemes', label: 'Schemes', path: 'schemes', implemented: true },
   { key: 'dealerUnlocking', label: 'Dealer Unlocking', path: 'dealer-unlocking', implemented: true },
   { key: 'warranty', label: 'Duro Certificates', path: 'warranty', implemented: true },
   // { key: 'documents', label: 'Dealer Documents', path: 'documents', implemented: true },
@@ -44,7 +45,7 @@ export const DEALER_FEATURES = [
   { key: 'payments', label: 'Payments', path: 'payments', implemented: true },
   { key: 'outstanding', label: 'Outstanding', path: 'outstanding', implemented: true },
   { key: 'transactions', label: 'Transactions', path: 'transactions', implemented: true },
-  { key: 'schemes', label: 'Schemes', path: 'schemes', implemented: true },
+  // { key: 'schemes', label: 'Schemes', path: 'schemes', implemented: true },
   { key: 'warranty', label: 'Duro Certificates', path: 'warranty', implemented: true },
   // { key: 'documents', label: 'Documents', path: 'documents', implemented: true },
   { key: 'queries', label: 'Queries', path: 'queries', implemented: true },

@@ -307,7 +307,8 @@ const dealerUnlocking = {
   },
 };
 
-export const REPORT_MODULES = [dealers, schemes, warranty, queries, dealerUnlocking];
+// Schemes report hidden for now: add `schemes` back after `dealers`.
+export const REPORT_MODULES = [dealers, warranty, queries, dealerUnlocking];
 
 // The modules this person may see: a Super Admin sees all of them, an Admin
 // only the features the Super Admin ticked for them.
