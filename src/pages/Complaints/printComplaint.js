@@ -62,6 +62,8 @@ export function complaintToPrint(row, statusLabel, extra = {}) {
     factory: /trading/i.test(row.manufacturing_factory || '') ? '' : row.manufacturing_factory,
     amount: row.amount,
     cnNumber: row.cn_number,
+    cnDate: row.cn_date,
+    cnValue: row.cn_value,
     lines: lines.map((l) => ({
       ...l,
       supplied: l.quantity,
@@ -262,6 +264,8 @@ export async function downloadComplaint(c) {
     ['Manufacturing Factory', c.factory],
     ['Complaint Amount', rupees(c.amount)],
     ...(c.cnNumber ? [['CN Number', c.cnNumber]] : []),
+    ...(c.cnDate ? [['CN Date', formatDate(c.cnDate)]] : []),
+    ...(c.cnValue != null ? [['CN Value', rupees(c.cnValue)]] : []),
   ]);
 
   autoTable(doc, {

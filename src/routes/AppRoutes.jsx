@@ -34,6 +34,7 @@ const FileComplaintPage = lazy(() => import('../pages/Complaints/FileComplaintPa
 const ComplaintHistoryPage = lazy(() => import('../pages/Complaints/ComplaintHistoryPage.jsx'));
 const ComplaintApprovalsPage = lazy(() => import('../pages/Complaints/ComplaintApprovalsPage.jsx'));
 const ComplaintSettingsPage = lazy(() => import('../pages/Complaints/ComplaintSettingsPage.jsx'));
+const ComplaintTestRoutePage = lazy(() => import('../pages/Complaints/ComplaintTestRoutePage.jsx'));
 const ComplaintAccessPage = lazy(() => import('../pages/Complaints/ComplaintAccessPage.jsx'));
 const NewClaimPage = lazy(() => import('../pages/Expense/NewClaimPage.jsx'));
 const MyClaimsPage = lazy(() => import('../pages/Expense/MyClaimsPage.jsx'));
@@ -70,6 +71,7 @@ function moduleRoutes() {
     <Route key="complaints-history" path="complaints/history" element={<ComplaintHistoryPage />} />,
     <Route key="complaints-approvals" path="complaints/approvals" element={<ComplaintApprovalsPage />} />,
     <Route key="complaints-settings" path="complaints/settings" element={<ComplaintSettingsPage />} />,
+    <Route key="complaints-test-route" path="complaints/test-routing" element={<ComplaintTestRoutePage />} />,
     <Route key="complaints-access" path="complaints/access" element={<ComplaintAccessPage />} />,
     // Expense: one page per submenu item; "expense" alone opens New Claim.
     <Route key="expense" path="expense" element={<Navigate to="new" replace />} />,
@@ -117,6 +119,19 @@ function RootEntry() {
       <RoleHomeRedirect />
     </ProtectedRoute>
   );
+}
+
+// The link in complaint emails: /open-complaint?page=approvals|history&id=<complaint id>. It needs a sign-in
+// (the login page sends the person back here), then opens that page of the Complaints module
+// under their own console (/admin or /superadmin).
+function OpenComplaint() {
+  const { user } = useAuth();
+  const { search } = useLocation();
+  const params = new URLSearchParams(search);
+  const page = params.get('page') === 'history' ? 'history' : 'approvals';
+  const id = params.get('id');
+  const query = id ? `?id=${encodeURIComponent(id)}` : '';
+  return <Navigate to={`${roleHome(user?.roles)}/complaints/${page}${query}`} replace />;
 }
 
 // Employee app routes. Dealers use the separate dealer-frontend app; both
@@ -179,6 +194,14 @@ export default function AppRoutes() {
         </Route>
 
       
+        <Route
+          path="/open-complaint"
+          element={
+            <ProtectedRoute>
+              <OpenComplaint />
+            </ProtectedRoute>
+          }
+        />
         <Route path="/" element={<RootEntry />} />
         <Route
           path="*"

@@ -47,7 +47,7 @@ export function NoteBadge({ children, tone = 'warning' }) {
 }
 
 // A multi-line box that matches the portal's inputs.
-export function TextArea({ id, label, value, onChange, error, placeholder, rows = 3 }) {
+export function TextArea({ id, label, value, onChange, error, placeholder, rows = 3, singleLine = false }) {
   return (
     <div className="mb-4">
       {label && (
@@ -57,11 +57,11 @@ export function TextArea({ id, label, value, onChange, error, placeholder, rows 
       )}
       <textarea
         id={id}
-        rows={rows}
+        rows={singleLine ? 1 : rows}
         value={value}
         onChange={onChange}
         placeholder={placeholder}
-        className={`${INPUT} ${error ? INPUT_ERROR : INPUT_OK} !h-auto resize-y`}
+        className={`${INPUT} ${error ? INPUT_ERROR : INPUT_OK} ${singleLine ? 'resize-none overflow-y-auto' : '!h-auto resize-y'}`}
       />
       {error && <p className={HINT_ERROR}>{error}</p>}
     </div>

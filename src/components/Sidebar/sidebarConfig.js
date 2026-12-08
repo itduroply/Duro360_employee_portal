@@ -77,6 +77,8 @@ export const COMPLAINT_PAGES = [
   { key: 'complaintsHistory', iconKey: 'complaints', label: 'Complaint History', path: 'complaints/history', implemented: true, need: 'file' },
   { key: 'complaintsApprovals', iconKey: 'complaints', label: 'My Approvals', path: 'complaints/approvals', implemented: true, need: 'approve' },
   { key: 'complaintsSettings', iconKey: 'complaints', label: 'Approval Settings', path: 'complaints/settings', implemented: true, need: 'superadmin' },
+  // TEMPORARY: for testing the approval route. Remove with the test routing table.
+  { key: 'complaintsTestRoute', iconKey: 'complaints', label: 'Test Routing', path: 'complaints/test-routing', implemented: true, need: 'superadmin' },
   { key: 'complaintsAccess', iconKey: 'complaints', label: 'Assign Users', path: 'complaints/access', implemented: true, need: 'superadmin' },
 ];
 
@@ -88,8 +90,9 @@ export function complaintRights({ isSuperAdmin = false, access = null, fallbackC
   const approvalOnly = Boolean(access && (access.isAccounts || access.isCoordinator || access.isFactory));
   const canFile = isSuperAdmin || (access ? Boolean(access.canFile) && !approvalOnly : fallbackCanFile);
   const canApprove = isSuperAdmin || Boolean(access && (approvalOnly || access.pending > 0 || access.hasHistory));
-  // The Coordinator opens the edit page without the filing pages.
-  const canEdit = canFile || Boolean(access?.isCoordinator);
+  // The Coordinator and the reporting manager (level 1) open the edit page without the filing
+  // pages. The database decides, complaint by complaint, who may really edit.
+  const canEdit = canFile || Boolean(access?.isCoordinator) || Boolean(access && access.pending > 0);
   return { canFile, canEdit, canApprove, isSuperAdmin, pending: access?.pending ?? 0 };
 }
 

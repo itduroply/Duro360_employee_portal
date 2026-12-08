@@ -1,6 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { supabase } from '../lib/supabaseClient';
-import { employeeLoginEmailFor } from '../utils/dealerLogin';
 
 const AuthContext = createContext(null);
 
@@ -40,6 +39,23 @@ async function loadUser(authUser) {
   };
 }
 
+// Calls the employee-login-otp Edge Function. The function is public, so there is no session to refresh.
+async function invokeLoginOtp(body) {
+  const { data, error } = await supabase.functions.invoke('employee-login-otp', { body });
+  if (error) {
+    let message = error.message;
+    try {
+      const reply = await error.context.json();
+      if (reply?.error) message = reply.error;
+    } catch {
+      // Not JSON; keep the generic message.
+    }
+    throw new Error(message);
+  }
+  if (data?.error) throw new Error(data.error);
+  return data;
+}
+
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
   const [isLoading, setIsLoading] = useState(true); // true while we check for an existing session
@@ -73,50 +89,31 @@ export function AuthProvider({ children }) {
     return () => subscription.subscription.unsubscribe();
   }, []);
 
-  // Signs in one Supabase Auth email and loads the profile.
-  const signIn = useCallback(async (email, password, wrongCredentialsMessage) => {
-    const { data, error } = await supabase.auth.signInWithPassword({ email, password });
+  // Employee login page (/login): the work email, then a 6-digit code mailed to it.
+  // The code is checked by the employee-login-otp Edge Function, which hands back a one-time
+  // token; Supabase Auth turns that token into the session. Dealer accounts are refused here;
+  // Dealers use the dealer-frontend app.
+  const requestLoginOtp = useCallback(async (email) => {
+    await invokeLoginOtp({ action: 'send', email: String(email).trim() });
+  }, []);
+
+  const verifyLoginOtp = useCallback(async (email, otp) => {
+    const { tokenHash } = await invokeLoginOtp({ action: 'verify', email: String(email).trim(), otp: String(otp).trim() });
+    const { data, error } = await supabase.auth.verifyOtp({ token_hash: tokenHash, type: 'magiclink' });
     if (error || !data?.user) {
-      console.error('[auth] signInWithPassword failed:', {
-        email,
-        name: error?.name,
-        status: error?.status,
-        code: error?.code,
-        message: error?.message,
-      });
-      // A network failure (status 0 / retryable fetch error) is not a wrong
-      // password -- say so instead of blaming the credentials.
       if (error && (error.name === 'AuthRetryableFetchError' || error.status === 0)) {
         throw new Error(`Cannot reach the server (${error.message}). Check your internet, VPN or firewall.`);
       }
-      throw new Error(wrongCredentialsMessage);
+      throw new Error('We could not sign you in. Please ask for a new code.');
     }
-    return loadUser(data.user);
-  }, []);
-
-  // Employee login page (/login): an email (Admins) or an Employee ID.
-  // Dealer accounts are refused here; Dealers use the dealer-frontend app.
-  const loginEmployee = useCallback(async (identifier, password) => {
-    let loginEmail = employeeLoginEmailFor(identifier);
-    // A work email may belong to an Employee whose login is their Employee ID
-    // (see supabase/migrations/20261029120000_login_email_for.sql). Ask which
-    // login it maps to; if that lookup is unavailable, use the email as typed.
-    if (String(identifier).includes('@')) {
-      const { data: mapped } = await supabase.rpc('login_email_for', { identifier: String(identifier).trim() });
-      if (mapped) loginEmail = mapped;
-    }
-    const loggedInUser = await signIn(
-      loginEmail,
-      password,
-      'Invalid Employee ID / email or password.'
-    );
+    const loggedInUser = await loadUser(data.user);
     if (loggedInUser.roles.includes('DEALER')) {
       await supabase.auth.signOut();
-      throw new Error('Invalid Employee ID / email or password.');
+      throw new Error('This login is for Duroply employees only.');
     }
     setUser(loggedInUser);
     return loggedInUser;
-  }, [signIn]);
+  }, []);
 
   const logout = useCallback(async () => {
     await supabase.auth.signOut();
@@ -124,7 +121,7 @@ export function AuthProvider({ children }) {
   }, []);
 
   return (
-    <AuthContext.Provider value={{ user, isLoading, loginEmployee, logout }}>{children}</AuthContext.Provider>
+    <AuthContext.Provider value={{ user, isLoading, requestLoginOtp, verifyLoginOtp, logout }}>{children}</AuthContext.Provider>
   );
 }
 

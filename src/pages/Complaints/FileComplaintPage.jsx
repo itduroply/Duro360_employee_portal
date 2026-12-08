@@ -20,7 +20,7 @@ import { DecisionForm, canDecide } from './ComplaintApprovalsPanel.jsx';
 // The complaint should close within 30 days of its date.
 export const CLOSE_WITHIN_DAYS = 30;
 // Site photographs needed to file a complaint.
-const MIN_PHOTOS = 3;
+const MIN_PHOTOS = 1;
 const MAX_FILE_BYTES = 10 * 1024 * 1024; // matches the complaint-docs bucket limit
 const EMPTY_FORM = {
   origin: 'DEALER', sellingBranch: '', dealerCode: '', customerName: '', customerMobile: '', leadNumber: '', invoiceNo: '',
@@ -658,7 +658,8 @@ function FileComplaintForm({ onReset }) {
   // The Coordinator edits only the complaint amount and the defective quantity. Everything
   // else is shown but locked. The filer keeps the wider edit.
   const [filedBy, setFiledBy] = useState('');
-  const coordinatorEdit = isEdit && Boolean(pageAccess?.isCoordinator) && Boolean(filedBy) && filedBy !== user?.id;
+  // Anyone who edits a complaint they did not file (the Coordinator, or the reporting manager at level 1).
+  const coordinatorEdit = isEdit && Boolean(filedBy) && filedBy !== user?.id;
   const [fileUrls, setFileUrls] = useState({});
   const [done, setDone] = useState(null); // set once the complaint is saved: drives the success dialog
   // Edit mode: the saved row (for the approver's Approve button), the "edited" dialog, the approve dialog.
@@ -950,9 +951,12 @@ function FileComplaintForm({ onReset }) {
 
   // Lines with a defective quantity are the ones the complaint is about.
   const involvedLines = useMemo(() => lines.filter((l) => Number(defects[l.line_key]?.qty) > 0), [lines, defects]);
-  // An End-Customer complaint with borer / termite as the primary or secondary nature needs a termite certificate.
+  // A complaint (Dealer or End-Customer) with a termite nature as the primary or secondary nature needs a termite certificate.
   const termiteNames = natures.filter((n) => n.needsTermite).map((n) => n.name);
-  const needsTermite = isEndCustomer && involvedLines.some((l) => [defects[l.line_key]?.primary, defects[l.line_key]?.secondary].some((x) => x && termiteNames.includes(x)));
+  // Checked as soon as TERMITE is picked, even before the defective quantity is typed, and also for
+  // products added while editing.
+  const isTermite = (d) => [d?.primary, d?.secondary].some((x) => x && termiteNames.includes(x));
+  const needsTermite = lines.some((l) => isTermite(defects[l.line_key])) || addRows.some((r) => isTermite(addedDefects[r.rid]));
 
   function validate() {
     const e = {};
@@ -1016,11 +1020,12 @@ function FileComplaintForm({ onReset }) {
     if (isEdit && pageAccess?.isCoordinator && !form.coordinatorRemarks.trim()) e.coordinatorRemarks = 'Enter the Coordinator remarks.';
     // Older End-Customer complaints have no certificate, so only a new filing needs one.
     if (isEndCustomer && !isEdit && certificate.length === 0) e.certificate = 'Attach the guarantee certificate.';
-    if (needsTermite && termite.length === 0) e.termite = 'Attach the termite certificate. Borer / termite is chosen as a nature of complaint.';
+    if (needsTermite && termite.length === 0) e.termite = 'Attach the termite certificate. Termite is chosen as a nature of complaint.';
     return e;
   }
 
-  async function handleSubmit(ev) {
+  // `mode` is 'APPROVED' or 'REJECTED' when the person pressed Save and Approve / Save and Reject.
+  async function handleSubmit(ev, mode) {
     ev.preventDefault();
     const found = validate();
     setErrors(found);
@@ -1075,6 +1080,29 @@ function FileComplaintForm({ onReset }) {
           if (fresh) setSavedRow(fresh);
         } catch {
           // The dialog still shows; the Approve button keeps the row from before.
+        }
+        if (mode) {
+          // The Coordinator's decision uses the Coordinator remarks typed on this page.
+          const byCoordinator = canWriteCoordinatorRemarks && fresh?.status === 'PENDING_COORDINATOR';
+          if (byCoordinator) {
+            try {
+              const decided = await complaintsApi.decide({
+                complaintId: editId,
+                decision: mode,
+                reason: form.coordinatorRemarks.trim(),
+                version: fresh.version,
+              });
+              setApprovedMessage(decided?.message || (mode === 'APPROVED' ? 'The complaint is approved.' : 'The complaint is rejected.'));
+            } catch (err) {
+              setSubmitError(`The edit was saved, but the decision failed: ${err.message || 'please try again.'}`);
+            }
+            return;
+          }
+          // Other approvers need to give a remark or reason first, so the decision box opens.
+          if (fresh) {
+            setApproveOpen(true);
+            return;
+          }
         }
         setEditedNotice({
           message: !result?.changed && !remarksChanged
@@ -1494,7 +1522,7 @@ function FileComplaintForm({ onReset }) {
             <div id="complaint-amount">
               <TextInput
                 id="complaint-amount-input"
-                label={<Req>Complaint Amount (₹)</Req>}
+                label={<Req>Approx Complaint Amount (₹)</Req>}
                 type="text"
                 inputMode="decimal"
                 placeholder="Approximate compensation value"
@@ -1527,7 +1555,7 @@ function FileComplaintForm({ onReset }) {
             {errors.lines && <p className={HINT_ERROR}>{errors.lines}</p>}
           </div>
 
-          {isEdit && (
+          {isEdit && !coordinatorEdit && (
             <div id="complaint-addLines" className="mt-3">
               <AddedRows
                 rows={addRows}
@@ -1571,9 +1599,9 @@ function FileComplaintForm({ onReset }) {
                 id="complaint-photos-file"
                 readOnly={coordinatorEdit}
                 urls={fileUrls}
-                label={<Req note={isEdit ? '(1 to 5)' : '(3 to 5)'}>Site Photographs</Req>}
+                label={<Req note="(1 to 5)">Site Photographs</Req>}
                 title="Attach photo"
-                hint={isEdit ? 'JPEG or PNG · up to 5 photos' : 'JPEG or PNG · at least 3, up to 5 photos'}
+                hint="JPEG or PNG · up to 5 photos"
                 accept="image/jpeg,image/png"
                 multiple
                 maxFiles={5}
@@ -1689,19 +1717,25 @@ function FileComplaintForm({ onReset }) {
 
         <div className="sticky bottom-3 z-10 flex flex-col gap-3 rounded-2xl border border-gray-200 bg-white/95 p-3 shadow-theme-md backdrop-blur sm:flex-row sm:items-center sm:justify-between sm:px-5">
           <div className="min-w-0 flex-1">
-            {submitError ? <Alert variant="error">{submitError}</Alert> : <p className="text-theme-sm text-gray-500">{isEdit ? 'Check the details, then save the edit.' : 'Check the details, then register the complaint.'}</p>}
+            {submitError ? <Alert variant="error">{submitError}</Alert> : <p className="text-theme-sm text-gray-500">{isEdit ? (canApproveHere ? 'Check the details, then save and decide.' : 'Check the details, then save the edit.') : 'Check the details, then register the complaint.'}</p>}
           </div>
           <div className="flex shrink-0 gap-3">
-            <Button type="button" variant="secondary" onClick={() => toHistory()} disabled={isSaving}>
-              Cancel
-            </Button>
-            {canApproveHere && (
-              <Button type="button" variant="danger" onClick={() => setApproveOpen(true)} disabled={isSaving}>
-                Approve
+            {canApproveHere ? (
+              <>
+                <Button type="button" variant="primary" onClick={(e) => handleSubmit(e, 'APPROVED')} isLoading={isSaving} disabled={isSaving}>
+                  Save and Approve
+                </Button>
+                <Button type="button" variant="danger" onClick={(e) => handleSubmit(e, 'REJECTED')} disabled={isSaving}>
+                  Save and Reject
+                </Button>
+              </>
+            ) : (
+              <Button type="submit" isLoading={isSaving}>
+                {isEdit ? 'Save edit' : 'Register Complaint'}
               </Button>
             )}
-            <Button type="submit" isLoading={isSaving}>
-              {isEdit ? 'Save edit' : 'Register Complaint'}
+            <Button type="button" variant="secondary" onClick={() => toHistory()} disabled={isSaving}>
+              Cancel
             </Button>
           </div>
         </div>
@@ -1771,9 +1805,10 @@ function FileComplaintForm({ onReset }) {
       >
         {savedRow && (
           <>
-            <p className="text-theme-sm text-gray-600">Changes you typed on this page and did not save are not part of this decision. Use Save edit first.</p>
+            <p className="text-theme-sm text-gray-600">Changes you typed on this page and did not save are not part of this decision. Save the edit first.</p>
             <DecisionForm
               complaint={savedRow}
+              onCancel={() => setApproveOpen(false)}
               onDone={(result) => {
                 setApproveOpen(false);
                 setApprovedMessage(result?.message || 'The complaint is approved.');

@@ -17,7 +17,7 @@ const COLUMNS =
   'installation_context, remarks, invoice_path, photo_paths, extra_paths, ' +
   'current_approver_id, current_approver_name, manager_level, requested_level, rejection_reason, approved_at';
 // Added by migrations 20261124120000_complaint_register_details.sql and 20261124130000_complaint_edit.sql.
-const DETAIL_COLUMNS = ', lead_number, coordinator_remarks, complaint_date, dealer_mobile, dealer_email, physical_visit, physical_visit_date, manufacturing_factory, version, edited_at, edited_by_name, branch_remarks, factory_response, target_close_date, actual_close_date, cn_number, cn_path, closed_at';
+const DETAIL_COLUMNS = ', lead_number, coordinator_remarks, complaint_date, dealer_mobile, dealer_email, physical_visit, physical_visit_date, manufacturing_factory, version, edited_at, edited_by_name, branch_remarks, factory_response, target_close_date, actual_close_date, cn_number, cn_date, cn_value, cn_path, factory_file_path, closed_at';
 
 // A complaint value above this goes to the factory team after the reporting
 // manager and before the level approver. Same figure as complaint_factory_threshold() in the database.
@@ -270,6 +270,7 @@ export const complaintsApi = {
       ...(complaint.invoice_path ? [[complaint.invoice_path, 'Invoice']] : []),
       ...(complaint.photo_paths ?? []).map((p, i) => [p, `Photo ${i + 1}`]),
       ...(complaint.extra_paths ?? []).map((p, i) => [p, isCertificatePath(p) ? 'Guarantee Certificate' : isTermitePath(p) ? 'Termite Certificate' : `Document ${i + 1}`]),
+      ...(complaint.factory_file_path ? [[complaint.factory_file_path, 'Factory attachment']] : []),
       ...(complaint.cn_path ? [[complaint.cn_path, 'CN copy']] : []),
     ];
     if (paths.length === 0) return [];
@@ -283,8 +284,15 @@ export const complaintsApi = {
   // `version` is the version the approver saw; a complaint edited since is refused.
   // `amount` is the complaint value as the approver left it (the compensation); a changed
   // value is saved and logged. `cnPath` (from uploadCn) is needed to approve at the accounts step.
-  decide: ({ complaintId, decision, reason, version, amount, cnPath, cnNumber, criteria }) =>
-    invokeApprovals('decide', { complaintId, decision, reason, version, amount, cnPath, cnNumber, criteria }),
+  decide: ({ complaintId, decision, reason, version, amount, cnPath, cnNumber, cnDate, cnValue, factoryFilePath, criteria }) =>
+    invokeApprovals('decide', { complaintId, decision, reason, version, amount, cnPath, cnNumber, cnDate, cnValue, factoryFilePath, criteria }),
+  // The factory team's attachment, stored in the complaint's folder. Returns the stored path.
+  async uploadFactoryFile(complaintId, file) {
+    const path = `${complaintId}/factory-${Date.now()}.${extension(file)}`;
+    const { error } = await supabase.storage.from(BUCKET).upload(path, file, { contentType: file.type, upsert: false });
+    fail(error);
+    return path;
+  },
   // The accounts team's CN copy, stored in the complaint's folder. Returns the stored path.
   async uploadCn(complaintId, file) {
     const path = `${complaintId}/cn-${Date.now()}.${extension(file)}`;
@@ -463,6 +471,20 @@ export const complaintsApi = {
     const { data, error } = await supabase.rpc('complaint_set_factory_response', { p_complaint: id, p_response: response, p_is_edit: isEdit });
     fail(error);
     return data;
+  },
+  // TEMPORARY test routing (migration 20261203160000_complaint_test_route.sql).
+  async testRoute() {
+    const { data, error } = await supabase.rpc('complaint_test_route_get');
+    fail(error);
+    return data ?? [];
+  },
+  async saveTestRoute(picks) {
+    const { error } = await supabase.rpc('complaint_test_route_save', { p: picks });
+    fail(error);
+  },
+  async clearTestRoute() {
+    const { error } = await supabase.rpc('complaint_test_route_clear');
+    fail(error);
   },
   settings: () => invokeApprovals('settings'),
   saveSettings: ({ bands, memberIds, coordinatorIds, factoryIds }) => invokeApprovals('save_settings', { bands, memberIds, coordinatorIds, factoryIds }),

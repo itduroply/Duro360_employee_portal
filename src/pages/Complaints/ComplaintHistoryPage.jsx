@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { useLocation, useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import ModulePage, { KpiStrip, StatusChip } from '../../components/ModulePage/ModulePage.jsx';
 import EmptyState from '../../components/ModulePage/EmptyState.jsx';
 import Alert from '../../components/common/Alert.jsx';
@@ -97,7 +97,21 @@ function ComplaintHistory() {
   const [selectedId, setSelectedId] = useState(null);
   const [decisionNotice, setDecisionNotice] = useState(location.state?.notice ?? '');
   const [stageText, setStageText] = useState('');
-  const open = rows.find((c) => c.id === selectedId) ?? null;
+  // A link from a complaint mail (?id=...) opens that complaint, even when it is not on this page of the list.
+  const [params, setParams] = useSearchParams();
+  const [linkRow, setLinkRow] = useState(null);
+  const linkId = params.get('id');
+  useEffect(() => {
+    if (!linkId) return;
+    setParams({}, { replace: true });
+    complaintsApi.get(linkId).then((row) => {
+      if (row) {
+        setLinkRow(row);
+        setSelectedId(row.id);
+      }
+    }).catch(() => {});
+  }, [linkId]); // eslint-disable-line react-hooks/exhaustive-deps
+  const open = rows.find((c) => c.id === selectedId) ?? (linkRow && linkRow.id === selectedId ? linkRow : null);
 
   // The "just filed" note is read once, so a page refresh does not show it again.
   useEffect(() => {
@@ -317,6 +331,7 @@ function ComplaintHistory() {
             {canDecide(open, user, access) && (
               <DecisionForm
                 complaint={open}
+                onCancel={() => setSelectedId(null)}
                 onDone={(result) => {
                   setDecisionNotice(result.message);
                   setSelectedId(null);

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import Alert from '../../components/common/Alert.jsx';
 import Button from '../../components/common/Button.jsx';
 import Modal from '../../components/common/Modal.jsx';
@@ -560,6 +560,8 @@ export function ComplaintDetails({ complaint, onChanged, onStage }) {
           <Info label="Manufacturing factory" value={/trading/i.test(complaint.manufacturing_factory || '') ? '' : complaint.manufacturing_factory} />
           <Info label="Complaint amount" value={formatRupees(complaint.amount)} />
           {complaint.cn_number && <Info label="CN number" value={complaint.cn_number} />}
+          {complaint.cn_date && <Info label="CN date" value={formatDate(complaint.cn_date)} />}
+          {complaint.cn_value != null && <Info label="CN value" value={formatRupees(complaint.cn_value)} />}
         </div>
         <div className="custom-scrollbar overflow-x-auto rounded-xl border border-gray-200">
           <table className="w-full text-left text-theme-sm">
@@ -640,8 +642,7 @@ function levelFor(bands, value) {
   return hits.length ? hits.sort((a, b) => b.min - a.min)[0].level : null;
 }
 
-export function DecisionForm({ complaint, onDone }) {
-  const [decision, setDecision] = useState('APPROVED');
+export function DecisionForm({ complaint, onDone, onCancel }) {
   const [text, setText] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -650,10 +651,14 @@ export function DecisionForm({ complaint, onDone }) {
   const coordinator = status === 'PENDING_COORDINATOR';
   const manager = status === 'PENDING_MANAGER';
   const factory = status === 'PENDING_FACTORY';
-  // The complaint value is the compensation. Whoever approves may change it.
+  // The complaint value is the compensation. Only the reporting manager (step 3) may change it.
+  // From the next step onward the value is fixed.
   const [value, setValue] = useState(() => digitsOnly(complaint.amount));
   const [cnNumber, setCnNumber] = useState('');
+  const [cnDate, setCnDate] = useState('');
+  const [cnValue, setCnValue] = useState('');
   const [cnFile, setCnFile] = useState(null);
+  const [factoryFile, setFactoryFile] = useState(null);
   const [bands, setBands] = useState([]);
   // Level 1 rejection criteria. Any one ticked means the complaint is rejected and closed.
   const [criteria, setCriteria] = useState([]);
@@ -665,9 +670,7 @@ export function DecisionForm({ complaint, onDone }) {
 
   function toggleCriterion(code) {
     setCriteria((prev) => {
-      const next = prev.includes(code) ? prev.filter((c) => c !== code) : [...prev, code];
-      if (next.length > 0) setDecision('REJECTED');
-      return next;
+      return prev.includes(code) ? prev.filter((c) => c !== code) : [...prev, code];
     });
     setError('');
   }
@@ -675,7 +678,8 @@ export function DecisionForm({ complaint, onDone }) {
   // Name of the remark box by who is deciding. The level approver is a manager too.
   const remarkLabel = accounts ? 'Accounts remarks' : factory ? 'Factory remarks' : coordinator ? 'Coordinator remarks' : 'Manager remarks';
 
-  const valueNumber = Number(value);
+  const canEditValue = manager;
+  const valueNumber = canEditValue ? Number(value) : Number(complaint.amount);
   const changed = valueNumber > 0 && valueNumber !== Number(complaint.amount);
   const needLevel = (manager || factory) && valueNumber > 0 ? levelFor(bands, valueNumber) : null;
   // Where the complaint goes next, from the value now in the box.
@@ -695,13 +699,14 @@ export function DecisionForm({ complaint, onDone }) {
           ? 'Next: the accounts team.'
           : '';
 
-  async function run() {
-    const approving = decision === 'APPROVED' && !hasCriteria;
+  // One click decides: Approve or Reject. The remark box is the remark (approve) or the reason (reject).
+  async function run(decision) {
+    const approving = decision === 'APPROVED';
     if (!text.trim()) {
       setError(approving ? 'A remark is needed to approve.' : 'A reason is needed to reject.');
       return;
     }
-    if (approving && !coordinator && !(valueNumber > 0)) {
+    if (approving && canEditValue && !(valueNumber > 0)) {
       setError('Enter the complaint value.');
       return;
     }
@@ -709,22 +714,38 @@ export function DecisionForm({ complaint, onDone }) {
       setError('Attach the CN copy to approve and close this complaint.');
       return;
     }
+    if (approving && accounts && !cnDate) {
+      setError('Enter the CN date.');
+      return;
+    }
+    if (approving && accounts && !(Number(cnValue) > 0)) {
+      setError('Enter the CN value.');
+      return;
+    }
     if (approving && accounts && cnFile.size > CN_MAX_BYTES) {
       setError('The CN copy is too large. Keep it under 10 MB.');
+      return;
+    }
+    if (approving && factory && factoryFile && factoryFile.size > CN_MAX_BYTES) {
+      setError('The attached file is too large. Keep it under 10 MB.');
       return;
     }
     setBusy(true);
     setError('');
     try {
+      const factoryFilePath = approving && factory && factoryFile ? await complaintsApi.uploadFactoryFile(complaint.id, factoryFile) : undefined;
       const cnPath = approving && accounts ? await complaintsApi.uploadCn(complaint.id, cnFile) : undefined;
       const result = await complaintsApi.decide({
         complaintId: complaint.id,
         decision,
         reason: text,
         version: complaint.version,
-        amount: approving && !coordinator ? valueNumber : undefined,
+        amount: approving && canEditValue ? valueNumber : undefined,
         cnPath,
+        factoryFilePath,
         cnNumber: approving && accounts ? cnNumber : undefined,
+        cnDate: approving && accounts ? cnDate : undefined,
+        cnValue: approving && accounts ? Number(cnValue) : undefined,
         criteria: hasCriteria ? criteria : undefined,
       });
       onDone(result);
@@ -735,43 +756,24 @@ export function DecisionForm({ complaint, onDone }) {
     }
   }
 
+  const showValue = !coordinator;
+
   return (
     <div className="mt-6 rounded-2xl border border-gray-200 bg-gray-50/60 p-5">
-      <div className="mb-4 flex flex-wrap gap-2">
-        {[['APPROVED', 'Approve'], ['REJECTED', 'Reject']].map(([key, label]) => (
-          <button
-            key={key}
-            type="button"
-            disabled={hasCriteria && key === 'APPROVED'}
-            onClick={() => {
-              setDecision(key);
-              setError('');
-            }}
-            className={`rounded-lg px-4 py-2 text-theme-sm font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
-              decision === key ? 'bg-brand-500 text-white shadow-theme-xs' : 'bg-white text-gray-700 ring-1 ring-inset ring-gray-300 hover:bg-gray-50'
-            }`}
-          >
-            {label}
-          </button>
-        ))}
-      </div>
-      {decision === 'APPROVED' && !coordinator && (
-        <div className="mb-4 max-w-sm">
-          <label className={LABEL} htmlFor="complaint-value"><Req>Complaint value (₹)</Req></label>
+      {factory && (
+        <div className="mb-4 max-w-md">
+          <label className={LABEL} htmlFor="complaint-factory-file">Attach file</label>
           <input
-            id="complaint-value"
+            id="complaint-factory-file"
+            type="file"
+            accept=".pdf,.jpg,.jpeg,.png,.webp,application/pdf,image/jpeg,image/png,image/webp"
             className={INPUT}
-            inputMode="decimal"
-            value={withCommas(value)}
-            onChange={(e) => (setValue(digitsOnly(e.target.value)), setError(''))}
+            onChange={(e) => (setFactoryFile(e.target.files?.[0] ?? null), setError(''))}
           />
-          <p className="mt-1 text-theme-xs text-gray-500">
-            {changed ? `Changed from ${formatRupees(complaint.amount)}. The change is saved in the edit history.` : 'Change the value if it is not right.'}
-            {route && <span className="mt-0.5 block font-medium text-gray-700">{route}</span>}
-          </p>
+          <p className="mt-1 text-theme-xs text-gray-500">Optional. PDF or image (JPEG, PNG), up to 10 MB. It is saved when you approve.</p>
         </div>
       )}
-      {decision === 'APPROVED' && accounts && (
+      {accounts && (
         <div className="mb-4 grid max-w-2xl grid-cols-1 gap-4 sm:grid-cols-2">
           <div>
             <label className={LABEL} htmlFor="complaint-cn-copy"><Req>CN copy</Req></label>
@@ -787,6 +789,28 @@ export function DecisionForm({ complaint, onDone }) {
           <div>
             <label className={LABEL} htmlFor="complaint-cn-number">CN number</label>
             <input id="complaint-cn-number" className={INPUT} value={cnNumber} maxLength={100} onChange={(e) => setCnNumber(e.target.value)} placeholder="Optional" />
+          </div>
+          <div>
+            <label className={LABEL} htmlFor="complaint-cn-date"><Req>CN date</Req></label>
+            <input
+              id="complaint-cn-date"
+              type="date"
+              className={INPUT}
+              value={cnDate}
+              max={new Date().toISOString().slice(0, 10)}
+              onChange={(e) => (setCnDate(e.target.value), setError(''))}
+            />
+          </div>
+          <div>
+            <label className={LABEL} htmlFor="complaint-cn-value"><Req>CN value (₹)</Req></label>
+            <input
+              id="complaint-cn-value"
+              className={INPUT}
+              inputMode="decimal"
+              value={withCommas(cnValue)}
+              onChange={(e) => (setCnValue(digitsOnly(e.target.value)), setError(''))}
+              placeholder="Credit note amount"
+            />
           </div>
         </div>
       )}
@@ -821,44 +845,53 @@ export function DecisionForm({ complaint, onDone }) {
           )}
         </fieldset>
       )}
-      <TextArea
-        id="complaint-decision-text"
-        label={decision === 'REJECTED' ? <Req>Reason</Req> : <Req>{remarkLabel}</Req>}
-        value={text}
-        onChange={(e) => {
-          setText(e.target.value);
-          setError('');
-        }}
-        error={error}
-        placeholder={
-          decision === 'REJECTED'
-            ? 'The filer will see this reason. The complaint goes no further.'
-            : accounts
-              ? 'Approving closes the complaint. The filer is told.'
-              : coordinator
-                ? 'Completing the review locks the filing and sends the complaint to the reporting manager.'
-                : manager
-                  ? 'Your remarks on the complaint.'
-                  : factory
-                    ? needLevel !== null
-                      ? `Approving sends the complaint to level ${needLevel} approval.`
-                      : 'Approving sends the complaint on to the next step.'
-                    : 'Approving sends the complaint on to the next step.'
-        }
-      />
-      <Button variant={decision === 'REJECTED' ? 'danger' : 'primary'} onClick={run} isLoading={busy}>
-        {decision === 'REJECTED'
-          ? 'Reject complaint'
-          : accounts
-            ? 'Approve and close complaint'
-            : coordinator
-              ? 'Complete review and send on'
-              : factory
-                ? needLevel !== null
-                  ? `Approve and send to level ${needLevel}`
-                  : 'Approve and send on'
-                : 'Approve and send on'}
-      </Button>
+      <div className={`grid grid-cols-1 items-start gap-4 ${showValue ? 'sm:grid-cols-2' : ''}`}>
+        {showValue && (
+          <div>
+            <label className={LABEL} htmlFor="complaint-value">{canEditValue ? <Req>Complaint value (₹)</Req> : 'Complaint value (₹)'}</label>
+            <input
+              id="complaint-value"
+              className={`${INPUT} ${canEditValue ? '' : 'cursor-not-allowed bg-gray-100 text-gray-600'}`}
+              inputMode="decimal"
+              readOnly={!canEditValue}
+              value={canEditValue ? withCommas(value) : withCommas(digitsOnly(complaint.amount))}
+              onChange={canEditValue ? (e) => (setValue(digitsOnly(e.target.value)), setError('')) : undefined}
+            />
+            <p className="mt-1 text-theme-xs text-gray-500">
+              {!canEditValue
+                ? 'The value is fixed after the reporting manager step.'
+                : changed ? `Changed from ${formatRupees(complaint.amount)}. The change is saved in the edit history.` : 'Change the value if it is not right.'}
+              {route && <span className="mt-0.5 block font-medium text-gray-700">{route}</span>}
+            </p>
+          </div>
+        )}
+        <TextArea
+          id="complaint-decision-text"
+          singleLine={showValue}
+          label={<Req>{remarkLabel}</Req>}
+          value={text}
+          onChange={(e) => {
+            setText(e.target.value);
+            setError('');
+          }}
+          error={error}
+          placeholder="Your remark to approve, or your reason to reject."
+        />
+      </div>
+      {hasCriteria && <p className="mt-3 text-theme-xs text-gray-500">A rejection criterion is ticked, so only Reject is possible.</p>}
+      <div className="mt-4 flex flex-wrap gap-3">
+        <Button variant="primary" onClick={() => run('APPROVED')} disabled={busy || hasCriteria} isLoading={busy}>
+          Approve
+        </Button>
+        <Button variant="danger" onClick={() => run('REJECTED')} disabled={busy}>
+          Reject
+        </Button>
+        {onCancel && (
+          <Button variant="secondary" onClick={onCancel} disabled={busy}>
+            Cancel
+          </Button>
+        )}
+      </div>
     </div>
   );
 }
@@ -899,6 +932,18 @@ export default function ComplaintApprovalsPanel({ onChanged }) {
   const [viewStage, setViewStage] = useState('');
 
   const pending = inbox.data ?? [];
+
+  // A link from a complaint mail (?id=...) opens that complaint. If it is waiting on this
+  // person it opens with the decision box, else it opens to read.
+  const [params, setParams] = useSearchParams();
+  const linkId = params.get('id');
+  useEffect(() => {
+    if (!linkId || inbox.data == null) return;
+    if (inbox.data.some((c) => c.id === linkId)) setSelected(linkId);
+    else setViewId(linkId);
+    setParams({}, { replace: true });
+  }, [linkId, inbox.data]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const open = useMemo(() => pending.find((c) => c.id === selected) ?? null, [pending, selected]);
 
   const pendingColumns = [
@@ -1043,6 +1088,7 @@ export default function ComplaintApprovalsPanel({ onChanged }) {
             <ComplaintDetails complaint={open} onChanged={() => inbox.reload(true)} onStage={setOpenStage} />
             <DecisionForm
               complaint={open}
+              onCancel={() => setSelected(null)}
               onDone={(result) => {
                 setNotice(result.message);
                 setSelected(null);

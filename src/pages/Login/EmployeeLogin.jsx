@@ -1,5 +1,5 @@
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { roleHome } from '../../routes/roleHome.js';
@@ -11,28 +11,53 @@ import growthLadder from '../../assets/login-growth-ladder.png';
 import plantTimeline from '../../assets/login-plant-timeline.png';
 import weAreA from '../../assets/login-we-are-a.png';
 
+const RESEND_SECONDS = 45;
+
 export default function EmployeeLogin() {
-  const { loginEmployee } = useAuth();
+  const { requestLoginOtp, verifyLoginOtp } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
 
+  // Step 1: the work email. Step 2: the 6-digit code mailed to it.
+  const [step, setStep] = useState('email');
   const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
+  const [otp, setOtp] = useState('');
   const [rememberMe, setRememberMe] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
+  const [infoMessage, setInfoMessage] = useState('');
+  const [resendIn, setResendIn] = useState(0);
+
+  useEffect(() => {
+    if (resendIn <= 0) return undefined;
+    const timer = setTimeout(() => setResendIn((n) => n - 1), 1000);
+    return () => clearTimeout(timer);
+  }, [resendIn]);
+
+  async function sendCode(isResend) {
+    await requestLoginOtp(email);
+    setOtp('');
+    setResendIn(RESEND_SECONDS);
+    setStep('otp');
+    setInfoMessage(isResend ? 'A new code was sent. Please use the latest one.' : '');
+  }
 
   async function handleSubmit(e) {
     e.preventDefault();
     setErrorMessage('');
+    setInfoMessage('');
     setIsSubmitting(true);
 
     try {
-      const loggedInUser = await loginEmployee(email, password);
-      const redirectTo =
-        location.state?.from?.pathname || roleHome(loggedInUser.roles);
+      if (step === 'email') {
+        await sendCode(false);
+      } else {
+        const loggedInUser = await verifyLoginOtp(email, otp);
+        const from = location.state?.from;
+        const redirectTo = from?.pathname ? `${from.pathname}${from.search || ''}` : roleHome(loggedInUser.roles);
 
-      navigate(redirectTo, { replace: true });
+        navigate(redirectTo, { replace: true });
+      }
     } catch (err) {
       setErrorMessage(
         err.message || 'Something went wrong. Please try again later.'
@@ -40,6 +65,25 @@ export default function EmployeeLogin() {
     } finally {
       setIsSubmitting(false);
     }
+  }
+
+  async function handleResend() {
+    setErrorMessage('');
+    setIsSubmitting(true);
+    try {
+      await sendCode(true);
+    } catch (err) {
+      setErrorMessage(err.message || 'Something went wrong. Please try again later.');
+    } finally {
+      setIsSubmitting(false);
+    }
+  }
+
+  function handleChangeEmail() {
+    setStep('email');
+    setOtp('');
+    setErrorMessage('');
+    setInfoMessage('');
   }
 
   return (
@@ -120,22 +164,25 @@ export default function EmployeeLogin() {
                 </p>
                 <h2 className="mt-4 text-xl font-semibold text-gray-800">Welcome back</h2>
                 <p className="mt-1 text-sm text-[#8F7D5A]">
-                  Sign in to continue your journey.
+                  Sign in with your work email and a one-time code.
                 </p>
               </div>
 
               <LoginForm
+                step={step}
                 email={email}
                 setEmail={setEmail}
-                password={password}
-                setPassword={setPassword}
+                otp={otp}
+                setOtp={setOtp}
                 rememberMe={rememberMe}
                 setRememberMe={setRememberMe}
                 errorMessage={errorMessage}
+                infoMessage={infoMessage}
                 isSubmitting={isSubmitting}
                 onSubmit={handleSubmit}
-                idLabel="Employee ID or Email"
-                idPlaceholder="Enter your Employee ID or email"
+                onResend={handleResend}
+                onChangeEmail={handleChangeEmail}
+                resendIn={resendIn}
               />
             </div>
 
