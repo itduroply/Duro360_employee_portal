@@ -24,6 +24,7 @@ export const SIDEBAR_FEATURES = [
       { key: 'expenseClaims', label: 'My Claims', path: 'expense/claims', implemented: true },
       { key: 'expenseAdvances', label: 'Advances', path: 'expense/advances', implemented: true },
       { key: 'expenseTravel', label: 'Travel Requests', path: 'expense/travel', implemented: true },
+      { key: 'expenseApprovals', label: 'Approvals', path: 'expense/approvals', implemented: true },
     ],
   },
   // Visiting Card is an assignable feature: the Super Admin gives it to an employee in Users.

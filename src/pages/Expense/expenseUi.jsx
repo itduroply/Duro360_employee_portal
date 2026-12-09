@@ -1,8 +1,9 @@
+import { useCallback, useEffect, useState } from 'react';
 import { LABEL, INPUT, INPUT_OK, INPUT_ERROR } from '../../components/common/formStyles.js';
 import Select from '../../components/common/Select.jsx';
 import { CITIES } from '../../utils/expensePolicy.js';
 
-export const BOX = 'rounded-2xl border border-gray-200 bg-white p-5 shadow-theme-xs sm:p-6';
+export const BOX = 'rounded-2xl border border-gray-200 bg-white p-5 shadow-theme-sm sm:p-6';
 
 export function Field({ label, error, hint, children, className = '' }) {
   return (
@@ -85,3 +86,91 @@ export function RouteSteps({ route, stage = 0, done = false }) {
 }
 
 export const fmtDate = (iso) => (iso ? new Date(iso).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : '—');
+
+export const fmtDateTime = (iso) => (iso ? new Date(iso).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) : '');
+
+// Loads data once and again on demand. `fn` should be stable (wrap it in useCallback).
+export function useLoad(fn, enabled = true) {
+  const [state, setState] = useState({ data: null, loading: enabled, error: '' });
+  const reload = useCallback(async () => {
+    setState((s) => ({ ...s, loading: true, error: '' }));
+    try {
+      setState({ data: await fn(), loading: false, error: '' });
+    } catch (e) {
+      setState({ data: null, loading: false, error: e.message });
+    }
+  }, [fn]);
+  useEffect(() => { if (enabled) reload(); }, [enabled, reload]);
+  return { ...state, reload };
+}
+
+export function Skeleton({ rows = 4 }) {
+  return (
+    <div className="flex flex-col gap-3 p-5" aria-busy="true" aria-label="Loading">
+      {Array.from({ length: rows }).map((_, i) => (
+        <div key={i} className="h-11 animate-pulse rounded-xl bg-gray-100" style={{ animationDelay: `${i * 90}ms` }} />
+      ))}
+    </div>
+  );
+}
+
+const STEP_STYLE = {
+  approved: { dot: 'bg-success-500 text-white ring-success-100', line: 'bg-success-300', text: 'text-gray-800' },
+  pending: { dot: 'bg-brand-500 text-white ring-brand-100', line: 'bg-gray-200', text: 'text-gray-800' },
+  returned: { dot: 'bg-warning-500 text-white ring-warning-100', line: 'bg-gray-200', text: 'text-gray-800' },
+  rejected: { dot: 'bg-error-500 text-white ring-error-100', line: 'bg-gray-200', text: 'text-gray-800' },
+  waiting: { dot: 'bg-white text-gray-400 ring-gray-200 border border-gray-300', line: 'bg-gray-200', text: 'text-gray-400' },
+};
+const STEP_ICON = {
+  approved: <path d="M5 12.5l4.5 4.5L19 7.5" />,
+  returned: <path d="M9 14 4 9l5-5M4 9h10a6 6 0 0 1 0 12h-2" />,
+  rejected: <path d="M6 6l12 12M18 6 6 18" />,
+};
+
+// Vertical route: who decided, when, with what comment, and who it is waiting for now.
+// A step after the current one shows as "waiting"; the current step is "pending".
+export function ApprovalTimeline({ steps = [], stage = 0, status }) {
+  if (!steps.length) return null;
+  const closed = ['Passed', 'Paid', 'Approved', 'Issued', 'Rejected'].includes(status);
+  return (
+    <ol className="relative flex flex-col">
+      {steps.map((s, i) => {
+        const key = s.state === 'pending' && (i > stage || closed) ? 'waiting' : s.state;
+        const st = STEP_STYLE[key];
+        const last = i === steps.length - 1;
+        return (
+          <li key={s.id ?? i} className="relative flex gap-3.5 pb-5 last:pb-0">
+            {!last && <span className={`absolute left-[13px] top-7 h-[calc(100%-1.75rem)] w-0.5 ${st.line}`} aria-hidden="true" />}
+            <span className={`relative z-10 flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-theme-xs font-semibold ring-4 ${st.dot}`}>
+              {STEP_ICON[key] ? (
+                <svg viewBox="0 0 24 24" className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{STEP_ICON[key]}</svg>
+              ) : i + 1}
+            </span>
+            <div className="min-w-0 flex-1 pt-0.5">
+              <p className={`text-theme-sm font-semibold ${st.text}`}>
+                {s.label}
+                {key === 'pending' && <span className="ml-2 rounded-full bg-brand-50 px-2 py-0.5 text-theme-xs font-medium text-brand-600">Waiting now</span>}
+              </p>
+              {s.by && <p className="text-theme-xs text-gray-500">{s.by}{s.at ? ` · ${fmtDateTime(s.at)}` : ''}</p>}
+              {s.comment && <p className="mt-1.5 rounded-lg bg-gray-50 px-3 py-2 text-theme-sm text-gray-600">&ldquo;{s.comment}&rdquo;</p>}
+            </div>
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
+// Small label + value pair used in detail views.
+export function Fact({ label, children, className = '' }) {
+  return (
+    <div className={className}>
+      <p className="text-theme-xs font-semibold uppercase tracking-wider text-gray-400">{label}</p>
+      <p className="mt-0.5 text-theme-sm font-medium text-gray-800">{children || '—'}</p>
+    </div>
+  );
+}
+
+export function SectionTitle({ children }) {
+  return <p className="mb-3 text-theme-xs font-semibold uppercase tracking-wider text-gray-400">{children}</p>;
+}

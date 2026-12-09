@@ -11,6 +11,9 @@ export const isCertificatePath = (path) => String(path || '').split('/').pop().s
 // The termite certificate (End-Customer, borer / termite complaints) is kept in extra_paths too.
 export const TERMITE_PREFIX = 'termite-certificate';
 export const isTermitePath = (path) => String(path || '').split('/').pop().startsWith(TERMITE_PREFIX);
+// The optional video of the site, kept in extra_paths too.
+export const VIDEO_PREFIX = 'complaint-video';
+export const isVideoPath = (path) => String(path || '').split('/').pop().startsWith(VIDEO_PREFIX);
 const COLUMNS =
   'id, complaint_no, origin, dealer_code, dealer_name, branch_name, customer_name, customer_mobile, ' +
   'invoice_no, invoice_date, lines, amount, status, filed_by, filed_by_name, created_at, selling_branch, ' +
@@ -189,7 +192,7 @@ export const complaintsApi = {
   // Uploads every file to <new id>/, then registers the complaint. A new id is
   // made on every attempt, so a retry never collides with files left by a
   // failed one. Returns the complaint number.
-  async file({ invoiceFile, photoFiles, extraFiles, certificateFile, termiteFiles, branchRemarks, factoryResponse, ...complaint }) {
+  async file({ invoiceFile, photoFiles, extraFiles, certificateFile, termiteFiles, videoFile, branchRemarks, factoryResponse, ...complaint }) {
     const id = crypto.randomUUID();
     const invoicePath = `${id}/invoice.${extension(invoiceFile)}`;
     const photoPaths = photoFiles.map((f, i) => `${id}/photo-${i + 1}.${extension(f)}`);
@@ -198,12 +201,15 @@ export const complaintsApi = {
     const certPath = certificateFile ? `${id}/${CERT_PREFIX}.${extension(certificateFile)}` : null;
     // More than one termite certificate is allowed.
     const termitePaths = (termiteFiles ?? []).map((f, i) => `${id}/${TERMITE_PREFIX}-${i + 1}.${extension(f)}`);
-    const extraPaths = [...(certPath ? [certPath] : []), ...termitePaths, ...docPaths];
+    // Optional site video. One file at most.
+    const videoPath = videoFile ? `${id}/${VIDEO_PREFIX}.${extension(videoFile)}` : null;
+    const extraPaths = [...(certPath ? [certPath] : []), ...termitePaths, ...(videoPath ? [videoPath] : []), ...docPaths];
     const uploads = [
       [invoicePath, invoiceFile],
       ...photoPaths.map((p, i) => [p, photoFiles[i]]),
       ...(certPath ? [[certPath, certificateFile]] : []),
       ...termitePaths.map((p, i) => [p, termiteFiles[i]]),
+      ...(videoPath ? [[videoPath, videoFile]] : []),
       ...docPaths.map((p, i) => [p, extraFiles[i]]),
     ];
 
@@ -270,7 +276,7 @@ export const complaintsApi = {
     const paths = [
       ...(complaint.invoice_path ? [[complaint.invoice_path, 'Invoice']] : []),
       ...(complaint.photo_paths ?? []).map((p, i) => [p, `Photo ${i + 1}`]),
-      ...(complaint.extra_paths ?? []).map((p, i) => [p, isCertificatePath(p) ? 'Guarantee Certificate' : isTermitePath(p) ? 'Termite Certificate' : `Document ${i + 1}`]),
+      ...(complaint.extra_paths ?? []).map((p, i) => [p, isCertificatePath(p) ? 'Guarantee Certificate' : isTermitePath(p) ? 'Termite Certificate' : isVideoPath(p) ? 'Site Video' : `Document ${i + 1}`]),
       ...(complaint.factory_file_path ? [[complaint.factory_file_path, 'Factory attachment']] : []),
       ...(complaint.cn_path ? [[complaint.cn_path, 'CN copy']] : []),
     ];
@@ -440,7 +446,7 @@ export const complaintsApi = {
   },
   // The filer's edit. `invoice`, `photos` and `extras` hold either a stored
   // path (kept as it is) or a File (uploaded to the complaint's folder first).
-  async update({ id, amount, remarks, branchRemarks, factoryResponse, physicalVisit, visitDate, lineDefects, addLines, invoice, photos, extras, certificate, termite }) {
+  async update({ id, amount, remarks, branchRemarks, factoryResponse, physicalVisit, visitDate, lineDefects, addLines, invoice, photos, extras, certificate, termite, video }) {
     const stamp = Date.now();
     let n = 0;
     const store = async (item, label) => {
@@ -457,6 +463,8 @@ export const complaintsApi = {
     const extraPaths = [];
     if (certificate) extraPaths.push(await store(certificate, CERT_PREFIX));
     for (const f of termite ?? []) extraPaths.push(await store(f, TERMITE_PREFIX));
+    // Kept on edit, so saving an edit does not drop the video.
+    if (video) extraPaths.push(await store(video, VIDEO_PREFIX));
     for (const f of extras) extraPaths.push(await store(f, 'document'));
 
     const { data, error } = await supabase.rpc('complaint_update', {

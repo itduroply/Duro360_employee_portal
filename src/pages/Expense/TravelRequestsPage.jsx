@@ -1,14 +1,13 @@
-import { useState } from 'react';
+import { useCallback, useState } from 'react';
 import ModulePage, { KpiStrip, StatusChip } from '../../components/ModulePage/ModulePage.jsx';
 import EmptyState from '../../components/ModulePage/EmptyState.jsx';
 import Alert from '../../components/common/Alert.jsx';
 import Button from '../../components/common/Button.jsx';
 import Select from '../../components/common/Select.jsx';
-import { useAuth } from '../../context/AuthContext.jsx';
 import { expenseApi } from '../../api/expenseApi.js';
 import { travelRoute, todayIso } from '../../utils/expensePolicy.js';
 import { TABLE_WRAPPER, TABLE, TABLE_HEAD, TH, TABLE_ROW, TD, TD_PRIMARY } from '../../components/common/tableStyles.js';
-import { BOX, Field, Input, TextArea, CitySelect, RouteSteps, fmtDate } from './expenseUi.jsx';
+import { BOX, Field, Input, TextArea, CitySelect, RouteSteps, Skeleton, fmtDate, useLoad } from './expenseUi.jsx';
 
 const NEEDS = [
   { key: 'car', label: 'Hired car' },
@@ -20,41 +19,47 @@ const NEEDS = [
 const blank = (base) => ({ fromCity: base, toCity: '', startDate: '', endDate: '', purpose: '', mode: 'train', needs: {} });
 
 export default function TravelRequestsPage() {
-  const { user } = useAuth();
-  const profile = expenseApi.getProfile(user?.id);
-  const [items, setItems] = useState(() => expenseApi.listTravel(user?.id));
-  const [form, setForm] = useState(() => blank(profile.baseCity));
+  const load = useCallback(async () => ({ profile: await expenseApi.getProfile(), items: await expenseApi.listTravel() }), []);
+  const { data, loading, error: loadError, reload } = useLoad(load);
+  const profile = data?.profile ?? { baseCity: '' };
+  const items = data?.items ?? [];
+  const [form, setForm] = useState(() => blank(''));
   const [errors, setErrors] = useState({});
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
+  const [saving, setSaving] = useState(false);
   const count = (s) => items.filter((t) => t.status === s).length;
   const route = travelRoute(form.needs);
 
-  const submit = (e) => {
+  const submit = async (e) => {
     e.preventDefault();
     const next = {};
-    if (!form.fromCity) next.fromCity = 'Choose the From city.';
+    const from = form.fromCity || profile.baseCity;
+    if (!from) next.fromCity = 'Choose the From city.';
     if (!form.toCity) next.toCity = 'Choose the To city.';
     if (!form.startDate || !form.endDate) next.dates = 'Choose the start and end dates.';
     else if (form.endDate < form.startDate) next.dates = 'End date is before the start date.';
     if (!form.purpose.trim()) next.purpose = 'Purpose is required.';
     setErrors(next);
     if (Object.keys(next).length) return;
+    setSaving(true);
     try {
-      const tr = expenseApi.requestTravel(user.id, form, route);
-      setItems(expenseApi.listTravel(user.id));
-      setForm(blank(profile.baseCity));
-      setNotice(`Travel request ${tr.number} sent to ${route[0]}. Do not book before it is approved.`);
+      const tr = await expenseApi.requestTravel({ ...form, fromCity: from });
+      await reload();
+      setForm(blank(''));
+      setNotice(`Travel request ${tr.number} sent to ${tr.route?.[0] ?? route[0]}. Do not book before it is approved.`);
       setError('');
     } catch (err) {
       setError(err.message);
+    } finally {
+      setSaving(false);
     }
   };
 
   return (
     <ModulePage title="Travel Requests" description="Ask for approval before the trip. An approved request counts as the prior approval the policy asks for." live>
       {notice && <Alert variant="success">{notice}</Alert>}
-      {error && <Alert variant="error">{error}</Alert>}
+      {(error || loadError) && <Alert variant="error">{error || loadError}</Alert>}
       <KpiStrip
         items={[
           { label: 'Pending', value: String(count('Pending')), icon: 'outstanding', tone: 'warning' },
@@ -64,7 +69,7 @@ export default function TravelRequestsPage() {
       />
 
       <form onSubmit={submit} className={`${BOX} grid gap-4 sm:grid-cols-2 lg:grid-cols-4`} noValidate>
-        <Field label="From city" error={errors.fromCity}><CitySelect value={form.fromCity} onChange={(v) => setForm({ ...form, fromCity: v })} /></Field>
+        <Field label="From city" error={errors.fromCity}><CitySelect value={form.fromCity || profile.baseCity} onChange={(v) => setForm({ ...form, fromCity: v })} /></Field>
         <Field label="To city" error={errors.toCity}><CitySelect value={form.toCity} onChange={(v) => setForm({ ...form, toCity: v })} /></Field>
         <Field label="Start date" error={errors.dates}><Input type="date" min={todayIso()} value={form.startDate} onChange={(e) => setForm({ ...form, startDate: e.target.value })} /></Field>
         <Field label="End date"><Input type="date" min={form.startDate || todayIso()} value={form.endDate} onChange={(e) => setForm({ ...form, endDate: e.target.value })} /></Field>
@@ -89,12 +94,27 @@ export default function TravelRequestsPage() {
         </fieldset>
         <div className="sm:col-span-2 lg:col-span-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <RouteSteps route={route} stage={-1} />
-          <Button type="submit">Send request</Button>
+          <Button type="submit" isLoading={saving}>Send request</Button>
         </div>
       </form>
 
       <div className={TABLE_WRAPPER}>
-        <div className="custom-scrollbar overflow-x-auto">
+        {loading ? <Skeleton rows={3} /> : <>
+          <ul className="divide-y divide-gray-100 md:hidden">
+            {items.length === 0 && <li><EmptyState icon="reports" title="No travel requests yet" hint="Use the form above to send one." /></li>}
+            {items.map((t) => (
+              <li key={t.id} className="px-4 py-3.5">
+                <div className="flex items-start justify-between gap-3">
+                  <p className="text-theme-sm font-semibold text-brand-600">{t.number}</p><StatusChip status={t.status} />
+                </div>
+                <p className="mt-1 text-theme-sm text-gray-700">{t.fromCity} to {t.toCity}</p>
+                <p className="text-theme-xs text-gray-500">{fmtDate(t.startDate)} – {fmtDate(t.endDate)}</p>
+                <p className="mt-1 truncate text-theme-xs text-gray-400">{t.purpose}</p>
+                {t.status === 'Pending' && <p className="mt-1 text-theme-xs text-gray-500">Waiting with {t.steps?.find((x) => x.state === 'pending')?.label ?? t.route[t.stage ?? 0]}</p>}
+              </li>
+            ))}
+          </ul>
+          <div className="custom-scrollbar hidden overflow-x-auto md:block">
           <table className={TABLE}>
             <thead className={TABLE_HEAD}>
               <tr><th className={TH}>Request No.</th><th className={TH}>Trip</th><th className={TH}>Dates</th><th className={TH}>Needs</th><th className={TH}>Status</th><th className={TH}>Waiting with</th></tr>
@@ -110,12 +130,12 @@ export default function TravelRequestsPage() {
                   <td className={`${TD} whitespace-nowrap`}>{fmtDate(t.startDate)} – {fmtDate(t.endDate)}</td>
                   <td className={TD}>{NEEDS.filter((n) => t.needs?.[n.key]).map((n) => n.label.split(' (')[0]).join(', ') || '—'}</td>
                   <td className={TD}><StatusChip status={t.status} /></td>
-                  <td className={TD}>{t.status === 'Pending' ? t.route[t.stage ?? 0] : '—'}</td>
+                  <td className={TD}>{t.status === 'Pending' ? (t.steps?.find((x) => x.state === 'pending')?.label ?? t.route[t.stage ?? 0]) : t.status === 'Rejected' ? t.decisionNote || '—' : '—'}</td>
                 </tr>
               ))}
             </tbody>
           </table>
-        </div>
+        </div></>}
       </div>
     </ModulePage>
   );

@@ -40,6 +40,7 @@ const NewClaimPage = lazy(() => import('../pages/Expense/NewClaimPage.jsx'));
 const MyClaimsPage = lazy(() => import('../pages/Expense/MyClaimsPage.jsx'));
 const AdvancesPage = lazy(() => import('../pages/Expense/AdvancesPage.jsx'));
 const TravelRequestsPage = lazy(() => import('../pages/Expense/TravelRequestsPage.jsx'));
+const ApprovalsPage = lazy(() => import('../pages/Expense/ApprovalsPage.jsx'));
 const NewVisitingCardPage = lazy(() => import('../pages/VisitingCard/NewRequisitionPage.jsx'));
 const MyVisitingCardsPage = lazy(() => import('../pages/VisitingCard/MyRequisitionsPage.jsx'));
 const VcApprovalsPage = lazy(() => import('../pages/VisitingCard/VcApprovalsPage.jsx'));
@@ -79,6 +80,7 @@ function moduleRoutes() {
     <Route key="expense-claims" path="expense/claims" element={<MyClaimsPage />} />,
     <Route key="expense-advances" path="expense/advances" element={<AdvancesPage />} />,
     <Route key="expense-travel" path="expense/travel" element={<TravelRequestsPage />} />,
+    <Route key="expense-approvals" path="expense/approvals" element={<ApprovalsPage />} />,
     // Visiting Card: one page per submenu item; "visiting-card" alone opens New Requisition.
     <Route key="visiting-card" path="visiting-card" element={<Navigate to="new" replace />} />,
     <Route key="visiting-card-new" path="visiting-card/new" element={<NewVisitingCardPage />} />,

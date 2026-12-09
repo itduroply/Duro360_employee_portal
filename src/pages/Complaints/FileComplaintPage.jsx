@@ -22,6 +22,8 @@ export const CLOSE_WITHIN_DAYS = 30;
 // Site photographs needed to file a complaint.
 const MIN_PHOTOS = 1;
 const MAX_FILE_BYTES = 10 * 1024 * 1024; // matches the complaint-docs bucket limit
+// The optional site video. Needs the complaint-docs bucket limit raised to match (see the storage note).
+const VIDEO_MAX_BYTES = 50 * 1024 * 1024;
 const EMPTY_FORM = {
   origin: 'DEALER', sellingBranch: '', dealerCode: '', customerName: '', customerMobile: '', leadNumber: '', invoiceNo: '',
   amount: '', installationContext: '', remarks: '', branchRemarks: '', coordinatorRemarks: '', factoryResponse: '', physicalVisit: 'NO', visitDate: '',
@@ -80,7 +82,8 @@ function formFromComplaint(c) {
     photos: (c.photo_paths ?? []).map(storedFile),
     certificate: (c.extra_paths ?? []).filter(isCertificatePath).map(storedFile),
     termite: (c.extra_paths ?? []).filter(isTermitePath).map(storedFile),
-    extras: (c.extra_paths ?? []).filter((p) => !isCertificatePath(p) && !isTermitePath(p)).map(storedFile),
+    video: (c.extra_paths ?? []).filter(isVideoPath).map(storedFile),
+    extras: (c.extra_paths ?? []).filter((p) => !isCertificatePath(p) && !isTermitePath(p) && !isVideoPath(p)).map(storedFile),
     // Stand-ins for the lookups, so the locked selects still show the saved choice.
     branch: { name: c.selling_branch || c.branch_name || '' },
     dealer: { customer_code: c.dealer_code, customer_name: c.dealer_name, mobile_no: c.dealer_mobile, email: c.dealer_email },
@@ -218,15 +221,15 @@ function fileSize(bytes) {
 
 // A dashed drop zone. Shows the chosen files below it, each with a remove
 // button. `multiple` zones keep adding files; single zones replace.
-export function FileDrop({ id, label, title, hint, accept, multiple = false, maxFiles, files, onChange, error, onReject, readOnly = false, urls }) {
+export function FileDrop({ id, label, title, hint, accept, multiple = false, maxFiles, files, onChange, error, onReject, readOnly = false, urls, maxBytes = MAX_FILE_BYTES }) {
   const inputRef = useRef(null);
   const [isOver, setIsOver] = useState(false);
 
   function take(list) {
     const picked = Array.from(list || []);
-    const tooBig = picked.find((f) => f.size > MAX_FILE_BYTES);
+    const tooBig = picked.find((f) => f.size > maxBytes);
     if (tooBig) {
-      onReject(`${tooBig.name} is larger than 10 MB.`);
+      onReject(`${tooBig.name} is larger than ${Math.round(maxBytes / (1024 * 1024))} MB.`);
       return;
     }
     if (multiple && maxFiles && files.length + picked.length > maxFiles) {
@@ -717,6 +720,7 @@ function FileComplaintForm({ onReset }) {
   const [extras, setExtras] = useState([]);
   const [certificate, setCertificate] = useState([]);
   const [termite, setTermite] = useState([]);
+  const [video, setVideo] = useState([]);
   const [errors, setErrors] = useState({});
   const [submitError, setSubmitError] = useState('');
   const [isSaving, setIsSaving] = useState(false);
@@ -757,6 +761,7 @@ function FileComplaintForm({ onReset }) {
     setExtras([]);
     setCertificate([]);
     setTermite([]);
+    setVideo([]);
     setErrors({});
     setSubmitError('');
   }
@@ -784,6 +789,7 @@ function FileComplaintForm({ onReset }) {
           setExtras(saved.extras);
           setCertificate(saved.certificate);
           setTermite(saved.termite);
+          setVideo(saved.video);
           setBranches([saved.branch]);
           setDealers([saved.dealer]);
           setInvoices([saved.invoice]);
@@ -837,6 +843,7 @@ function FileComplaintForm({ onReset }) {
     setExtras([]);
     setCertificate([]);
     setTermite([]);
+    setVideo([]);
     setErrors({});
     setSubmitError('');
     setDealers([]);
@@ -1097,6 +1104,7 @@ function FileComplaintForm({ onReset }) {
           extras: extras.map((f) => f.path ?? f),
           certificate: isEndCustomer && certificate[0] ? certificate[0].path ?? certificate[0] : null,
           termite: needsTermite ? termite.map((f) => f.path ?? f) : [],
+          video: video[0] ? video[0].path ?? video[0] : null,
         });
         // The Coordinator remarks are saved by their own call, only by a Coordinator or Super Admin.
         let remarksChanged = false;
@@ -1211,6 +1219,7 @@ function FileComplaintForm({ onReset }) {
         extraFiles: extras,
         certificateFile: isEndCustomer ? certificate[0] : null,
         termiteFiles: needsTermite ? termite : [],
+        videoFile: video[0] ?? null,
       });
       // The complaint is saved and routed. The look-up only names who it waits on.
       let message = 'It is with the approver now.';
@@ -1401,6 +1410,7 @@ function FileComplaintForm({ onReset }) {
                 <InfoCard label="Zone" value={dealer.zone} />
                 <InfoCard label="Selling Branch" value={dealer.selling_branch || form.sellingBranch} />
                 <InfoCard label="Market" value={dealer.market_name} />
+                <InfoCard label="Cluster" value={dealer.cluster_name} />
                 <InfoCard label="City" value={dealer.city} />
                 <InfoCard label="Salesman" value={dealer.salesman} />
               </div>
@@ -1709,6 +1719,23 @@ function FileComplaintForm({ onReset }) {
                 />
               </div>
             )}
+
+            <div id="complaint-video">
+              <FileDrop
+                id="complaint-video-file"
+                readOnly={coordinatorEdit}
+                urls={fileUrls}
+                label="Site Video (optional)"
+                title="Attach video"
+                hint="MP4, MOV or WebM · one file · up to 50 MB"
+                accept="video/mp4,video/quicktime,video/webm"
+                files={video}
+                maxBytes={VIDEO_MAX_BYTES}
+                onChange={(f) => (setVideo(f), setErrors((e) => ({ ...e, video: undefined })))}
+                onReject={(m) => setErrors((e) => ({ ...e, video: m }))}
+                error={errors.video}
+              />
+            </div>
 
             {/* <div>
               <label htmlFor="complaint-install" className={LABEL}>Installation Context</label>

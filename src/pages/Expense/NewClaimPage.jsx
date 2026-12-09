@@ -1,17 +1,16 @@
-import { useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import ModulePage from '../../components/ModulePage/ModulePage.jsx';
 import Alert from '../../components/common/Alert.jsx';
 import Button from '../../components/common/Button.jsx';
 import Select from '../../components/common/Select.jsx';
-import { useAuth } from '../../context/AuthContext.jsx';
 import { expenseApi } from '../../api/expenseApi.js';
 import {
-  GRADES, TRAIN_CLASSES, TYPES_BY_CARD, ALL_LOCAL_MODES, LODGING, BOARDING, DAILY_ALLOWANCE, OWN_STAY,
+  TRAIN_CLASSES, TYPES_BY_CARD, ALL_LOCAL_MODES, LODGING, BOARDING, DAILY_ALLOWANCE, OWN_STAY,
   evaluateClaim, claimTotal, dailyAllowance, lineAmount, nightsOf, netPayable, bestTrainClass, cityCategory,
   hoursLeft, todayIso, money, daysBetween,
 } from '../../utils/expensePolicy.js';
-import { Field, Input, TextArea, CitySelect, IssueList, ResultPill } from './expenseUi.jsx';
+import { Field, Input, TextArea, CitySelect, IssueList, ResultPill, Skeleton, useLoad } from './expenseUi.jsx';
 
 const iconProps = { width: 26, height: 26, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.8, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true };
 const PlaneIcon = () => (<svg {...iconProps}><path d="M17.8 19.2 16 11l3.5-3.5a2.1 2.1 0 0 0-3-3L13 8 4.8 6.2 3.4 7.6l6.4 3.4-3.3 3.3-2.8-.4L2.4 15.4l4 1.7 1.7 4 1.5-1.3-.4-2.8L12.5 14l3.4 6.4z" /></svg>);
@@ -72,7 +71,7 @@ const emptyClaim = (card, profile) => ({
   hotelPaid: '',
   linkedTr: '',
   claimDate: todayIso(),
-  lines: [],
+  lines: [emptyLine(card)],
 });
 
 function LineEditor({ index, line, card, claim, grade, onChange, onRemove }) {
@@ -168,65 +167,77 @@ function LineEditor({ index, line, card, claim, grade, onChange, onRemove }) {
 }
 
 export default function NewClaimPage() {
-  const { user } = useAuth();
-  const navigate = useNavigate();
   const [params] = useSearchParams();
-  const userId = user?.id;
+  const draftId = params.get('draft');
+  const load = useCallback(async () => {
+    const [profile, draft, travel, advances] = await Promise.all([
+      expenseApi.getProfile(),
+      draftId ? expenseApi.getClaim(draftId) : Promise.resolve(null),
+      expenseApi.listTravel(),
+      expenseApi.listAdvances(),
+    ]);
+    return { profile, draft, travel, advances };
+  }, [draftId]);
+  const { data, loading, error } = useLoad(load);
 
-  const [profile, setProfile] = useState(() => expenseApi.getProfile(userId));
-  const draft = useMemo(() => (params.get('draft') ? expenseApi.getClaim(userId, params.get('draft')) : null), [params, userId]);
+  return (
+    <ModulePage title="New Claim" live>
+      {error && <Alert variant="error">{error}</Alert>}
+      {loading && <div className={PANEL}><Skeleton rows={5} /></div>}
+      {data && <ClaimForm key={draftId || 'new'} {...data} />}
+    </ModulePage>
+  );
+}
+
+function ClaimForm({ profile, draft, travel, advances }) {
+  const navigate = useNavigate();
   const [claim, setClaim] = useState(() => draft ?? null);
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
   const [showIssues, setShowIssues] = useState(false);
+  const [busy, setBusy] = useState('');
 
-  const travel = useMemo(() => expenseApi.listTravel(userId), [userId]);
   const approvedTravel = travel.filter((t) => t.status === 'Approved');
-  const advanceBalance = expenseApi.advanceBalance(userId);
+  const advanceBalance = expenseApi.advanceBalance(advances);
   const grade = profile.grade;
 
   const check = useMemo(() => (claim ? evaluateClaim(claim, { grade, travelRequests: travel }) : null), [claim, grade, travel]);
   const set = (patch) => setClaim((c) => ({ ...c, ...patch }));
-  const updateProfile = (patch) => {
-    const next = { ...profile, ...patch };
-    setProfile(next);
-    expenseApi.saveProfile(userId, next);
-    if (claim && patch.grade && claim.mode === 'train') set({ trainClass: bestTrainClass(patch.grade) });
-    if (claim && patch.baseCity && claim.card === 'outstation' && !draft) set({ fromCity: patch.baseCity });
-  };
-
   const choose = (card) => setClaim(emptyClaim(card, profile));
   const total = claim ? claimTotal(claim, grade) : 0;
   const pay = claim ? netPayable(claim, grade, advanceBalance) : null;
   const left = claim?.card === 'outstation' && claim.returnDate ? hoursLeft(claim.returnDate) : null;
   const blocks = check?.issues.filter((i) => i.level === 'block') ?? [];
 
-  const saveDraft = () => {
+  const saveDraft = async () => {
+    setBusy('save');
     try {
-      const saved = expenseApi.saveClaim(userId, { ...claim, grade, total });
-      setClaim(saved);
+      const saved = await expenseApi.saveClaim({ ...claim, total });
+      setClaim((c) => ({ ...c, id: saved.id, status: saved.status }));
       setNotice('Draft saved.');
       setError('');
     } catch (e) {
       setError(e.message);
+    } finally {
+      setBusy('');
     }
   };
 
-  const submit = () => {
+  const submit = async () => {
     setShowIssues(true);
     if (!check || check.result === 'Blocked') {
       setError(`Please complete ${blocks.length} detail${blocks.length === 1 ? '' : 's'} before you submit.`);
       return;
     }
+    setBusy('submit');
     try {
-      const late = claim.card === 'outstation' && left != null && left < 0;
-      const saved = expenseApi.submitClaim(userId, claim, { result: check.result, route: check.route, total, grade, hoursLate: late });
-      navigate('../claims', { relative: 'path', state: { notice: `Claim ${saved.number} submitted. It is with the Reporting Manager.` } });
+      const saved = await expenseApi.submitClaim(claim, { result: check.result, total });
+      navigate('../claims', { relative: 'path', state: { notice: `Claim ${saved.number} submitted. It is with ${saved.route?.[0] ?? 'the Reporting Manager'}.` } });
     } catch (e) {
       setError(e.message);
+      setBusy('');
     }
   };
-
 
   const active = CARDS.find((c) => c.key === claim?.card);
   const outstation = claim?.card === 'outstation';
@@ -239,13 +250,11 @@ export default function NewClaimPage() {
 
   const profileFields = (
     <>
-      <Field label="Your grade" hint="Will come from the HR master. Set it here until then.">
-        <Select value={profile.grade} onChange={(e) => updateProfile({ grade: e.target.value })}>
-          {GRADES.map((g) => <option key={g} value={g}>{g}</option>)}
-        </Select>
+      <Field label="Your grade" hint="From the HR master. Entitlements follow the grade.">
+        <Input readOnly value={`${grade}${profile.rawGrade && profile.rawGrade !== grade ? ` (HR: ${profile.rawGrade})` : ''}`} className="bg-gray-50 font-semibold" />
       </Field>
-      <Field label="Base city" hint="Sets your From city and city category.">
-        <CitySelect value={profile.baseCity} onChange={(v) => updateProfile({ baseCity: v })} />
+      <Field label="Base city" hint={profile.baseCity ? 'From your HR sub-branch. Sets your From city.' : 'Your HR sub-branch is not a listed city. Ask HR to correct it.'}>
+        <Input readOnly value={profile.baseCity || profile.subBranch || '—'} className="bg-gray-50 font-semibold" />
       </Field>
       <Field label="Daily allowance for your grade" hint="Fixed by grade.">
         <Input readOnly value={`${money(DAILY_ALLOWANCE[grade])} per day`} className="bg-gray-50 font-semibold" />
@@ -264,7 +273,7 @@ export default function NewClaimPage() {
   const next = () => String(++step);
 
   return (
-    <ModulePage title="New Claim" live>
+    <>
       {!claim ? (
         <div className={PANEL}>
           <h2 className="text-theme-xl font-semibold text-gray-800">What are you claiming?</h2>
@@ -290,7 +299,7 @@ export default function NewClaimPage() {
           <p className="mt-5 text-theme-xs text-gray-500">Monthly fuel claims for the sales team and deployment allowance are not in this release.</p>
         </div>
       ) : (
-        <div role="tablist" aria-label="Claim type" className="grid grid-cols-1 gap-1 rounded-xl bg-gray-100 p-1 sm:grid-cols-3">
+        <div role="tablist" aria-label="Claim type" className="grid grid-cols-3 gap-1 rounded-xl bg-gray-100 p-1">
           {CARDS.map((c) => {
             const on = claim.card === c.key;
             return (
@@ -300,7 +309,7 @@ export default function NewClaimPage() {
                 role="tab"
                 aria-selected={on}
                 onClick={() => !on && choose(c.key)}
-                className={`flex h-11 items-center justify-center gap-2.5 rounded-lg text-theme-sm font-medium transition-all focus:outline-none focus:ring-3 focus:ring-brand-500/15 ${on ? 'bg-white text-brand-600 shadow-theme-sm' : 'text-gray-500 hover:text-gray-700'}`}
+                className={`flex min-h-11 flex-col items-center justify-center gap-0.5 rounded-lg px-1 py-1.5 text-center text-theme-xs font-medium leading-tight transition-all focus:outline-none focus:ring-3 focus:ring-brand-500/15 sm:flex-row sm:gap-2.5 sm:text-theme-sm ${on ? 'bg-white text-brand-600 shadow-theme-sm' : 'text-gray-500 hover:text-gray-700'}`}
               >
                 <span className="scale-[0.65]"><c.Icon /></span>
                 {c.title}
@@ -322,18 +331,18 @@ export default function NewClaimPage() {
 
           <div className="overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-theme-sm">
             <div className="h-1 bg-accent-stripe" />
-            <div className="grid grid-cols-2 divide-gray-100 lg:grid-cols-5 lg:divide-x">
+            <div className="grid grid-cols-3 divide-gray-100 lg:grid-cols-5 lg:divide-x">
               {[
                 ['Claim total', money(total)],
                 ['Paid by company', `${pay.company > 0 ? '−' : ''}${money(pay.company)}`],
                 ['Advance applied', `${pay.advance > 0 ? '−' : ''}${money(pay.advance)}`],
               ].map(([label, value]) => (
-                <div key={label} className="px-5 py-4">
+                <div key={label} className="px-3 py-3 sm:px-5 sm:py-4">
                   <p className="text-theme-xs font-semibold uppercase tracking-wider text-gray-400">{label}</p>
-                  <p className="mt-1 text-theme-xl font-semibold tabular-nums text-gray-800">{value}</p>
+                  <p className="mt-1 truncate text-theme-sm font-semibold tabular-nums text-gray-800 sm:text-theme-xl">{value}</p>
                 </div>
               ))}
-              <div className="col-span-2 bg-brand-25 px-5 py-4 lg:col-span-2">
+              <div className="col-span-3 bg-brand-25 px-4 py-3 sm:px-5 sm:py-4 lg:col-span-2">
                 <div className="flex items-center justify-between gap-3">
                   <p className="text-theme-xs font-semibold uppercase tracking-wider text-gray-500">Net payable</p>
                   <ResultPill result={check.result} />
@@ -344,21 +353,16 @@ export default function NewClaimPage() {
           </div>
 
           <div className="flex min-w-0 flex-col gap-5">
-            <Section step={next()} icon={SECTION_ICONS.purpose} title={outstation ? 'Purpose' : 'Purpose and date'} hint={active.hint} done={sectionDone.purpose}>
-              <div className="grid gap-4 sm:grid-cols-2">
-                <Field label="Purpose" className="sm:col-span-2">
+            <Section step={next()} icon={SECTION_ICONS.route} title={outstation ? 'Trip details' : 'Purpose and date'} hint={active.hint} done={sectionDone.purpose && (!outstation || sectionDone.route)}>
+              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                <Field label="Purpose">
                   <TextArea rows={1} className="!h-11 min-h-0 resize-none" value={claim.purpose} onChange={(e) => set({ purpose: e.target.value })} placeholder="Why was this expense incurred?" />
                 </Field>
                 {!outstation && (
                   <Field label="Claim date"><Input type="date" max={todayIso()} value={claim.claimDate} onChange={(e) => set({ claimDate: e.target.value })} /></Field>
                 )}
-              </div>
-            </Section>
-
-            {outstation && (
-              <>
-                <Section step={next()} icon={SECTION_ICONS.route} title="Route and dates" hint="Where you went and when." done={sectionDone.route}>
-                  <div className="grid gap-4 sm:grid-cols-2">
+                {outstation && (
+                  <>
                     <Field label="From city"><CitySelect value={claim.fromCity} onChange={(v) => set({ fromCity: v })} /></Field>
                     <Field label="To city" hint={claim.toCity ? `City category ${cityCategory(claim.toCity)}` : undefined}><CitySelect value={claim.toCity} onChange={(v) => set({ toCity: v })} /></Field>
                     <Field label="Departure date"><Input type="date" max={todayIso()} value={claim.departDate} onChange={(e) => set({ departDate: e.target.value })} /></Field>
@@ -366,13 +370,17 @@ export default function NewClaimPage() {
                       <Input type="date" max={todayIso()} min={claim.departDate || undefined} value={claim.returnDate} onChange={(e) => set({ returnDate: e.target.value })} />
                     </Field>
                     {claim.departDate && claim.returnDate && daysBetween(claim.departDate, claim.returnDate) === 0 && (
-                      <Field label="Hours at destination" hint="More than 8 hours gives 50% daily allowance." className="sm:col-span-2"><Input type="number" min="0" value={claim.hoursAtDest} onChange={(e) => set({ hoursAtDest: e.target.value })} /></Field>
+                      <Field label="Hours at destination" hint="More than 8 hours gives 50% daily allowance."><Input type="number" min="0" value={claim.hoursAtDest} onChange={(e) => set({ hoursAtDest: e.target.value })} /></Field>
                     )}
-                  </div>
-                </Section>
+                  </>
+                )}
+              </div>
+            </Section>
 
+            {outstation && (
+              <>
                 <Section step={next()} icon={SECTION_ICONS.travel} title="Travel and payments" hint="Mode of travel and what the company paid." done={sectionDone.travel}>
-                  <div className="grid gap-4 sm:grid-cols-2">
+                  <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
                     <Field label="Mode of travel">
                       <Select value={claim.mode} onChange={(e) => set({ mode: e.target.value })}>
                         <option value="train">Train</option><option value="bus">Bus</option><option value="air">Air (economy)</option>
@@ -394,7 +402,7 @@ export default function NewClaimPage() {
                     </Field>
                     <Field label="Company paid the ticket (₹)"><Input type="number" min="0" value={claim.ticketPaid} onChange={(e) => set({ ticketPaid: e.target.value })} /></Field>
                     <Field label="Company paid the hotel (₹)"><Input type="number" min="0" value={claim.hotelPaid} onChange={(e) => set({ hotelPaid: e.target.value })} /></Field>
-                    <div className="grid gap-4 sm:col-span-2 sm:grid-cols-2">
+                    <div className="grid gap-4 sm:col-span-2 sm:grid-cols-2 lg:col-span-3">
                       {checkTile('Company arranged the stay', claim.companyStay, (v) => set({ companyStay: v }))}
                       {checkTile('Claim daily allowance', claim.claimDA, (v) => set({ claimDA: v }))}
                     </div>
@@ -454,14 +462,25 @@ export default function NewClaimPage() {
             {!showIssues && blocks.length > 0 && <p className="text-theme-sm text-gray-500">{blocks.length} detail{blocks.length === 1 ? '' : 's'} still to complete. Press Submit to see them.</p>}
             <div className="flex flex-wrap items-center justify-between gap-3 border-t border-gray-100 pt-4">
               <p className="text-theme-sm text-gray-500">Net payable <span className="font-semibold text-gray-800">{money(pay.net)}</span></p>
-              <div className="flex gap-3">
-                <Button variant="secondary" onClick={saveDraft}>Save draft</Button>
-                <Button onClick={submit}>Submit claim</Button>
+              <div className="hidden gap-3 sm:flex">
+                <Button variant="secondary" isLoading={busy === 'save'} disabled={Boolean(busy)} onClick={saveDraft}>Save draft</Button>
+                <Button isLoading={busy === 'submit'} disabled={Boolean(busy)} onClick={submit}>{claim.status === 'Returned' ? 'Resubmit claim' : 'Submit claim'}</Button>
               </div>
+            </div>
+          </div>
+
+          <div className="sticky bottom-0 z-20 -mx-4 border-t border-gray-200 bg-white/95 px-4 pb-3 pt-2 shadow-[0_-8px_24px_-12px_rgba(0,0,0,0.18)] backdrop-blur sm:hidden">
+            <p className="mb-2 flex items-center justify-between text-theme-xs text-gray-500">
+              <span>Net payable <span className="text-theme-sm font-semibold text-gray-800">{money(pay.net)}</span></span>
+              <ResultPill result={check.result} />
+            </p>
+            <div className="grid grid-cols-2 gap-3">
+              <Button variant="secondary" isLoading={busy === 'save'} disabled={Boolean(busy)} onClick={saveDraft}>Save draft</Button>
+              <Button isLoading={busy === 'submit'} disabled={Boolean(busy)} onClick={submit}>{claim.status === 'Returned' ? 'Resubmit' : 'Submit'}</Button>
             </div>
           </div>
         </div>
       )}
-    </ModulePage>
+    </>
   );
 }

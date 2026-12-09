@@ -1,54 +1,81 @@
-import { useState } from 'react';
+import { useCallback, useState } from 'react';
 import ModulePage, { KpiStrip, StatusChip } from '../../components/ModulePage/ModulePage.jsx';
 import EmptyState from '../../components/ModulePage/EmptyState.jsx';
 import Alert from '../../components/common/Alert.jsx';
 import Button from '../../components/common/Button.jsx';
-import { useAuth } from '../../context/AuthContext.jsx';
 import { expenseApi } from '../../api/expenseApi.js';
 import { ADVANCE_ROUTE, money } from '../../utils/expensePolicy.js';
 import { TABLE_WRAPPER, TABLE, TABLE_HEAD, TH, TABLE_ROW, TD, TD_PRIMARY } from '../../components/common/tableStyles.js';
-import { BOX, Field, Input, TextArea, RouteSteps, fmtDate } from './expenseUi.jsx';
+import { BOX, Field, Input, TextArea, ApprovalTimeline, RouteSteps, Skeleton, fmtDate, useLoad } from './expenseUi.jsx';
+import Modal from '../../components/common/Modal.jsx';
 
 export default function AdvancesPage() {
-  const { user } = useAuth();
-  const [advances, setAdvances] = useState(() => expenseApi.listAdvances(user?.id));
+  const fetchAdvances = useCallback(() => expenseApi.listAdvances(), []);
+  const { data, loading, error: loadError, reload } = useLoad(fetchAdvances);
+  const advances = data ?? [];
   const [form, setForm] = useState({ amount: '', purpose: '' });
   const [errors, setErrors] = useState({});
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [openId, setOpenId] = useState(null);
+  const open = advances.find((a) => a.id === openId) ?? null;
 
   const issued = advances.reduce((s, a) => s + (a.issued || 0), 0);
   const adjusted = advances.reduce((s, a) => s + (a.adjusted || 0), 0);
-  const waiting = advances.filter((a) => a.status === 'Requested').length;
+  const waiting = advances.filter((a) => a.status === 'Requested' || a.status === 'Approved').length;
 
-  const submit = (e) => {
+  const submit = async (e) => {
     e.preventDefault();
     const next = {};
     if (!(Number(form.amount) > 0)) next.amount = 'Enter an amount above zero.';
     if (!form.purpose.trim()) next.purpose = 'Say what the advance is for. Link it to an event, meeting or trip.';
     setErrors(next);
     if (Object.keys(next).length) return;
+    setSaving(true);
     try {
-      const adv = expenseApi.requestAdvance(user.id, form, ADVANCE_ROUTE);
-      setAdvances(expenseApi.listAdvances(user.id));
+      const adv = await expenseApi.requestAdvance(form);
+      await reload();
       setForm({ amount: '', purpose: '' });
-      setNotice(`Advance ${adv.number} requested for ${money(adv.amount)}. It is with the Reporting Manager.`);
+      setNotice(`Advance ${adv.number} requested for ${money(adv.amount)}. It is with ${adv.route?.[0] ?? 'the Reporting Manager'}.`);
       setError('');
     } catch (err) {
       setError(err.message);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const resubmit = async (adv) => {
+    if (!(Number(form.amount) > 0) || !form.purpose.trim()) {
+      setOpenId(null);
+      setErrors({ amount: 'Enter the corrected amount and purpose, then press Resubmit again.' });
+      return;
+    }
+    setSaving(true);
+    try {
+      await expenseApi.resubmitAdvance(adv.id, form);
+      await reload();
+      setForm({ amount: '', purpose: '' });
+      setOpenId(null);
+      setNotice(`Advance ${adv.number} sent again.`);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setSaving(false);
     }
   };
 
   return (
     <ModulePage title="Advances" description="Request money before you spend it. The balance is adjusted when a claim is paid." live>
       {notice && <Alert variant="success">{notice}</Alert>}
-      {error && <Alert variant="error">{error}</Alert>}
+      {(error || loadError) && <Alert variant="error">{error || loadError}</Alert>}
       <KpiStrip
         items={[
           { label: 'Balance (₹)', value: Math.round(issued - adjusted).toLocaleString('en-IN'), icon: 'payments', tone: 'brand' },
           { label: 'Issued (₹)', value: Math.round(issued).toLocaleString('en-IN'), icon: 'invoices', tone: 'success' },
           { label: 'Adjusted (₹)', value: Math.round(adjusted).toLocaleString('en-IN'), icon: 'transactions', tone: 'warning' },
-          { label: 'Waiting for approval', value: String(waiting), icon: 'outstanding', tone: 'error' },
+          { label: 'In approval or to issue', value: String(waiting), icon: 'outstanding', tone: 'error' },
         ]}
       />
 
@@ -61,12 +88,26 @@ export default function AdvancesPage() {
         </Field>
         <div className="sm:col-span-3 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <RouteSteps route={ADVANCE_ROUTE} stage={-1} />
-          <Button type="submit">Request advance</Button>
+          <Button type="submit" isLoading={saving}>Request advance</Button>
         </div>
       </form>
 
       <div className={TABLE_WRAPPER}>
-        <div className="custom-scrollbar overflow-x-auto">
+        {loading ? <Skeleton rows={3} /> : <>
+          <ul className="divide-y divide-gray-100 md:hidden">
+            {advances.length === 0 && <li><EmptyState icon="payments" title="No advances yet" hint="Use the form above to request one." /></li>}
+            {advances.map((a) => (
+              <li key={a.id} className="cursor-pointer px-4 py-3.5 active:bg-gray-50" onClick={() => setOpenId(a.id)}>
+                <div className="flex items-start justify-between gap-3">
+                  <div><p className="text-theme-sm font-semibold text-brand-600">{a.number}</p><p className="text-theme-xs text-gray-500">{fmtDate(a.requestedAt)}</p></div>
+                  <p className="text-theme-sm font-semibold tabular-nums text-gray-800">{money(a.amount)}</p>
+                </div>
+                <p className="mt-1 truncate text-theme-sm text-gray-600">{a.purpose}</p>
+                <div className="mt-2 flex items-center gap-2"><StatusChip status={a.status} />{a.adjusted > 0 && <span className="text-theme-xs text-gray-500">Adjusted {money(a.adjusted)}</span>}</div>
+              </li>
+            ))}
+          </ul>
+          <div className="custom-scrollbar hidden overflow-x-auto md:block">
           <table className={TABLE}>
             <thead className={TABLE_HEAD}>
               <tr>
@@ -79,7 +120,7 @@ export default function AdvancesPage() {
                 <tr><td colSpan={7} className="p-0"><EmptyState icon="payments" title="No advances yet" hint="Use the form above to request one." /></td></tr>
               )}
               {advances.map((a) => (
-                <tr key={a.id} className={TABLE_ROW}>
+                <tr key={a.id} className={`${TABLE_ROW} cursor-pointer`} onClick={() => setOpenId(a.id)}>
                   <td className={`${TD} ${TD_PRIMARY} whitespace-nowrap text-brand-600`}>{a.number}</td>
                   <td className={`${TD} whitespace-nowrap`}>{fmtDate(a.requestedAt)}</td>
                   <td className={TD}><span className="block max-w-[260px] truncate" title={a.purpose}>{a.purpose}</span></td>
@@ -91,8 +132,24 @@ export default function AdvancesPage() {
               ))}
             </tbody>
           </table>
-        </div>
+        </div></>}
       </div>
+
+      <Modal
+        open={Boolean(open)}
+        title={open?.number || ''}
+        subtitle={open ? `${money(open.amount)} · ${open.status}` : ''}
+        onClose={() => setOpenId(null)}
+        footer={open?.status === 'Returned' ? <div className="flex justify-end"><Button isLoading={saving} onClick={() => resubmit(open)}>Resubmit with the amount and purpose in the form</Button></div> : null}
+      >
+        {open && (
+          <div className="flex flex-col gap-4">
+            <p className="text-theme-sm text-gray-600">{open.purpose}</p>
+            {open.status === 'Returned' && <Alert variant="warning">Returned. Close this window, fix the amount or purpose in the form, then open this advance again and resubmit.</Alert>}
+            <ApprovalTimeline steps={open.steps} stage={open.stage} status={open.status} />
+          </div>
+        )}
+      </Modal>
     </ModulePage>
   );
 }
