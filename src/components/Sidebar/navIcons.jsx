@@ -223,8 +223,34 @@ function VisitingCardIcon() {
   );
 }
 
+// Form with a person: a new customer requisition.
+function CustomerRequisitionIcon() {
+  return (
+    <svg viewBox="0 0 20 20" fill="none" className="h-6 w-6" aria-hidden="true">
+      <path d="M11.5 2.5H5a1.5 1.5 0 0 0-1.5 1.5v12A1.5 1.5 0 0 0 5 17.5h5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+      <path d="M11.5 2.5 15.5 6.5V9M11.5 2.5v4h4" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" />
+      <path d="M6.5 7.5h3M6.5 10.5h3" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+      <circle cx="14.5" cy="12.5" r="1.8" stroke="currentColor" strokeWidth="1.4" />
+      <path d="M11.8 17.5c.4-1.5 1.4-2.3 2.7-2.3s2.3.8 2.7 2.3" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+// Laptop with a small plus: request an IT peripheral.
+function ItPeripheralsIcon() {
+  return (
+    <svg viewBox="0 0 20 20" fill="none" className="h-6 w-6" aria-hidden="true">
+      <rect x="3.5" y="4" width="13" height="8.5" rx="1.3" stroke="currentColor" strokeWidth="1.5" />
+      <path d="M1.8 15.5h16.4" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+      <path d="M10 6.4v3.7M8.15 8.25h3.7" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
+    </svg>
+  );
+}
+
 // Looked up by item.key — see sidebarConfig.js for the canonical key list.
 export const NAV_ICONS = {
+  customerRequisition: CustomerRequisitionIcon,
+  itPeripherals: ItPeripheralsIcon,
   expense: ExpenseIcon,
   dashboard: DashboardIcon,
   dealers: DealersIcon,
