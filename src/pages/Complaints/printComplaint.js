@@ -43,7 +43,6 @@ export function complaintToPrint(row, statusLabel, extra = {}) {
     rejectionReason: row.rejection_reason,
     decisions: extra.decisions || [],
     steps: extra.steps || null,
-    installation: row.installation_context,
     dealerName: row.dealer_name,
     dealerCode: row.dealer_code,
     dealerMobile: row.dealer_mobile,
@@ -294,8 +293,6 @@ export async function downloadComplaint(c) {
     ...(c.isEndCustomer || c.certificateName ? [['Guarantee Certificate', c.certificateName || '—']] : []),
     ...(c.termiteName ? [['Termite Certificate', c.termiteName]] : []),
     ['Additional Documents', c.extraNames?.length ? c.extraNames.join(', ') : '—'],
-    // The filing form no longer asks for this. Print it only on older complaints that have it.
-    ...(c.installation ? [['Installation Context', c.installation]] : []),
     ['Dealer / Customer Remarks', c.remarks],
     ['Branch Remarks', c.branchRemarks],
     ['Factory Response', c.factoryResponse],

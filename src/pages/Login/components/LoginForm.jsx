@@ -14,9 +14,9 @@ export default function LoginForm({
 }) {
   const onCodeStep = step === 'otp';
 
-  // The form keeps one height on both steps, so the card does not jump or shrink.
+  // The button sits right under the field, so there is no empty gap on the email step.
   return (
-    <form onSubmit={onSubmit} noValidate className="flex min-h-[16rem] flex-col">
+    <form onSubmit={onSubmit} noValidate className="flex flex-col">
       {!onCodeStep ? (
         <TextInput
           id="email"
@@ -26,7 +26,7 @@ export default function LoginForm({
           autoComplete="email"
           autoCapitalize="none"
           spellCheck={false}
-          placeholder="Enter your work email"
+          placeholder="name@duroply.com"
           icon={<MailIcon />}
           className={FIELD}
           value={email}
@@ -62,9 +62,9 @@ export default function LoginForm({
             autoFocus
             required
           />
-          <div className="mb-5 mt-1 text-sm text-gray-700">
+          <div className="mt-1 text-sm text-gray-700">
             {resendIn > 0 ? (
-              <span>Send the code again in {resendIn}s</span>
+              <span>Resend code in {resendIn}s</span>
             ) : (
               <button
                 type="button"
@@ -72,17 +72,17 @@ export default function LoginForm({
                 disabled={isSubmitting}
                 className="font-medium text-duro-500 transition-colors hover:text-duro-700 disabled:opacity-50"
               >
-                Send the code again
+                Resend code
               </button>
             )}
           </div>
         </>
       )}
 
-      {!onCodeStep && (
+      {/* {!onCodeStep && (
         <>
           <p className="-mt-2 mb-4 text-xs text-[#8F7D5A]">We will send a 6-digit code to this email.</p>
-          {/* "Remember me" is a local UI preference only: it does not change the session length. */}
+    
           <div className="mb-5 mt-1 flex items-center text-sm">
             <label htmlFor="rememberMe" className="flex items-center gap-2 text-gray-700">
               <input
@@ -96,7 +96,7 @@ export default function LoginForm({
             </label>
           </div>
         </>
-      )}
+      )} */}
 
       {infoMessage && (
         <div className="mb-4 rounded-xl border border-gray-200 bg-gray-50 p-4 text-sm text-gray-700" role="status">
@@ -113,9 +113,9 @@ export default function LoginForm({
       <Button
         type="submit"
         isLoading={isSubmitting}
-        className="mt-auto h-12 w-full !rounded-none !bg-duro-500 text-xs uppercase tracking-[0.15em] hover:!bg-duro-700 focus:!ring-duro-500/20"
+        className="mt-6 h-12 w-full !rounded-none !bg-duro-500 text-xs uppercase tracking-[0.15em] hover:!bg-duro-700 focus:!ring-duro-500/20"
       >
-        {onCodeStep ? 'Verify and Sign In' : 'Send OTP'}
+        {onCodeStep ? 'Verify and sign in' : 'Send OTP'}
         <ArrowRightIcon />
       </Button>
     </form>

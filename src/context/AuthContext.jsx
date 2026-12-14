@@ -18,7 +18,7 @@ async function loadUser(authUser) {
   }
   if (profile.status !== 'ACTIVE') {
     await supabase.auth.signOut();
-    throw new Error('Your account is inactive. Please contact the administrator.');
+    throw new Error('Login denied. Please contact Duroply.');
   }
 
   return {

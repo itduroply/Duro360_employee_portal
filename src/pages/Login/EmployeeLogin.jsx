@@ -162,9 +162,9 @@ export default function EmployeeLogin() {
                 <p className="font-['Jost'] text-5xl font-extrabold leading-none tracking-tight text-[#ED1C24]">
                   Duro360
                 </p>
-                <h2 className="mt-4 text-xl font-semibold text-gray-800">Welcome back</h2>
+                <h2 className="mt-4 text-xl font-semibold text-gray-800">Employee Login</h2>
                 <p className="mt-1 text-sm text-[#8F7D5A]">
-                  Sign in with your work email and a one-time code.
+                  Enter your registered email to receive a verification code.
                 </p>
               </div>
 

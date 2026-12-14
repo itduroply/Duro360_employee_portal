@@ -577,8 +577,9 @@ export function ComplaintDetails({ complaint, onChanged, onStage }) {
           <Info label="City" value={dealerInfo?.city} />
           <Info label="Salesman" value={dealerInfo?.salesman} />
         </div>
-        <p className="mb-2 mt-4 text-theme-xs font-semibold uppercase tracking-wider text-gray-400">Dealer addresses</p>
-        <DealerAddresses rows={addresses} loading={addressesLoading} />
+        <div className="mt-4">
+          <DealerAddresses rows={addresses} loading={addressesLoading} />
+        </div>
       </Section>
 
       <Section step="B" icon="invoice" title="Invoice & product lines">
@@ -625,8 +626,6 @@ export function ComplaintDetails({ complaint, onChanged, onStage }) {
 
       <Section step="C" icon="evidence" title="Evidence & remarks">
         <div className="mb-4 grid grid-cols-1 gap-2 sm:grid-cols-2">
-          {/* The filing form no longer asks for this. Show it only on older complaints that have it. */}
-          {complaint.installation_context && <Info label="Installation" value={complaint.installation_context} className="sm:col-span-2" />}
           <Info label="Dealer / Customer remarks" value={complaint.remarks} />
           <Info label="Branch remarks" value={complaint.branch_remarks} />
           {complaint.coordinator_remarks && <Info label="Coordinator remarks" value={complaint.coordinator_remarks} className="sm:col-span-2" />}

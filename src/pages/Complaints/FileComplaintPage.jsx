@@ -8,12 +8,13 @@ import Alert from '../../components/common/Alert.jsx';
 import Modal from '../../components/common/Modal.jsx';
 import { CloseIcon } from '../../components/common/icons.jsx';
 import { HINT_ERROR, INPUT, INPUT_ERROR, INPUT_OK, LABEL } from '../../components/common/formStyles.js';
-import { complaintsApi, isCertificatePath, isTermitePath } from '../../api/complaintsApi';
+import { complaintsApi, isCertificatePath, isTermitePath, isVideoPath } from '../../api/complaintsApi';
 import { addDays, formatDate } from '../../utils/format.js';
 import ComplaintGate, { useComplaintRights } from './ComplaintGate.jsx';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { downloadComplaint } from './printComplaint.js';
 import DealerAddresses, { addressesForPrint } from './DealerAddresses.jsx';
+import LeadPicker from './LeadPicker.jsx';
 import { useComplaintNatures } from './useComplaintNatures.js';
 import { DecisionForm, canDecide, describeEdit } from './ComplaintApprovalsPanel.jsx';
 
@@ -26,7 +27,7 @@ const MAX_FILE_BYTES = 10 * 1024 * 1024; // matches the complaint-docs bucket li
 const VIDEO_MAX_BYTES = 50 * 1024 * 1024;
 const EMPTY_FORM = {
   origin: 'DEALER', sellingBranch: '', dealerCode: '', customerName: '', customerMobile: '', leadNumber: '', invoiceNo: '',
-  amount: '', installationContext: '', remarks: '', branchRemarks: '', coordinatorRemarks: '', factoryResponse: '', physicalVisit: 'NO', visitDate: '',
+  amount: '', remarks: '', branchRemarks: '', coordinatorRemarks: '', factoryResponse: '', physicalVisit: 'YES', visitDate: '',
 };
 
 // "OTHERS: cracks at the edge" -> { nature: 'OTHERS', other: 'cracks at the edge' }
@@ -70,7 +71,6 @@ function formFromComplaint(c) {
       leadNumber: c.lead_number || '',
       invoiceNo: c.invoice_no || '',
       amount: c.amount != null ? String(c.amount) : '',
-      installationContext: c.installation_context || '',
       remarks: c.remarks || '',
       branchRemarks: c.branch_remarks || '',
       coordinatorRemarks: c.coordinator_remarks || '',
@@ -315,12 +315,13 @@ export function FileDrop({ id, label, title, hint, accept, multiple = false, max
   );
 }
 
+// Dealer / End-Customer, as two large tabs in one track across the full width at
+// the top of the form. Dealer is picked by default; the picked tab gets a red outline.
 function OriginCards({ value, onChange, disabled = false }) {
   const current = ORIGINS.find((o) => o.value === value);
   return (
-    <div>
-      <p className={LABEL}>Origination</p>
-      <div className="grid w-full max-w-xs grid-cols-2 gap-1 rounded-xl bg-gray-100 p-1" role="radiogroup" aria-label="Origination">
+    <div className="rounded-2xl border border-gray-200 bg-white p-3 shadow-theme-sm">
+      <div className="grid grid-cols-2 gap-1.5 rounded-xl bg-gray-100 p-1.5" role="radiogroup" aria-label="Complaint origin">
         {ORIGINS.map((o) => {
           const active = value === o.value;
           return (
@@ -331,17 +332,29 @@ function OriginCards({ value, onChange, disabled = false }) {
               aria-checked={active}
               disabled={disabled}
               onClick={() => onChange(o.value)}
-              className={`flex h-9 items-center justify-center gap-2 rounded-lg text-theme-sm font-medium transition-all focus:outline-none focus:ring-3 focus:ring-brand-500/15 disabled:cursor-not-allowed ${
-                active ? 'bg-white text-brand-600 shadow-theme-sm' : 'text-gray-500 hover:text-gray-700 disabled:opacity-50'
+              className={`flex h-14 items-center justify-center gap-2.5 rounded-lg border-2 text-base font-semibold transition-all duration-200 focus:outline-none focus:ring-3 focus:ring-brand-500/20 disabled:cursor-not-allowed ${
+                active
+                  ? 'border-brand-500 bg-white text-brand-600 shadow-theme-sm'
+                  : 'border-transparent text-gray-500 hover:bg-white/70 hover:text-gray-700 disabled:opacity-50'
               }`}
             >
-              <Svg className="h-4 w-4">{o.icon}</Svg>
+              <Svg className="h-5 w-5">{o.icon}</Svg>
               {o.title}
             </button>
           );
         })}
       </div>
-      <p className="mt-1.5 text-theme-xs text-gray-500">{current?.hint}</p>
+      {current?.hint && (
+        <p className="mt-3 flex items-center justify-center gap-2 text-center text-theme-sm font-medium text-gray-700 sm:text-base">
+          <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-brand-50 text-brand-500">
+            <Svg className="h-3.5 w-3.5">
+              <circle cx="12" cy="12" r="9" />
+              <path d="M12 11v5M12 8h.01" />
+            </Svg>
+          </span>
+          {current.hint}
+        </p>
+      )}
     </div>
   );
 }
@@ -355,6 +368,50 @@ function sizeLabel(l) {
     main: `${trimNumber(l.length_m)} × ${trimNumber(l.width_m)} m`,
     sub: '',
   };
+}
+
+// The chosen dealer: a header with name and code, then a bordered table of
+// details (two rows of four on a wide screen). Mobile and email are links.
+function DealerCard({ id, dealer, sellingBranch }) {
+  const initials = String(dealer.customer_name || dealer.customer_code || '?')
+    .split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join('').toUpperCase();
+  const mobile = dealer.mobile_no;
+  const email = dealer.email;
+  const cells = [
+    ['Zone', dealer.zone],
+    ['Selling Branch', dealer.selling_branch || sellingBranch],
+    ['Market', dealer.market_name],
+    ['Cluster', dealer.cluster_name],
+    ['City', dealer.city],
+    ['Salesman', dealer.salesman],
+    ['Dealer Mobile Number', mobile ? <a href={`tel:${mobile}`} className="text-brand-600 hover:underline">{mobile}</a> : 'Not on file', mobile],
+    ['Dealer Email ID', email ? <a href={`mailto:${email}`} className="text-brand-600 hover:underline">{email}</a> : 'Not on file', email],
+  ];
+  return (
+    <div id={id} className="overflow-hidden rounded-xl border border-gray-200 bg-white shadow-theme-xs">
+      <div className="flex flex-wrap items-center gap-3 border-b border-brand-100 bg-gradient-to-r from-brand-50 to-white px-4 py-3">
+        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-brand-500 text-theme-sm font-bold text-white">{initials}</span>
+        <div className="min-w-0 flex-1">
+          <p className="text-[11px] font-semibold uppercase tracking-wider text-brand-600">Dealer Information</p>
+          <p className="truncate text-base font-semibold text-gray-800" title={dealer.customer_name}>{dealer.customer_name || '—'}</p>
+        </div>
+        <div className="text-right">
+          <p className="text-[11px] font-semibold uppercase tracking-wider text-gray-400">Dealer Code</p>
+          <p className="font-mono text-theme-sm font-semibold text-gray-800">{dealer.customer_code || '—'}</p>
+        </div>
+      </div>
+      <dl className="grid grid-cols-1 gap-px bg-gray-100 sm:grid-cols-2 lg:grid-cols-4">
+        {cells.map(([label, value, raw]) => (
+          <div key={label} className="min-w-0 bg-white px-4 py-2.5">
+            <dt className="text-theme-xs text-gray-500">{label}</dt>
+            <dd className="mt-0.5 break-words text-theme-sm font-semibold text-gray-800" title={typeof value === 'string' ? value : raw || undefined}>
+              {value || '—'}
+            </dd>
+          </div>
+        ))}
+      </dl>
+    </div>
+  );
 }
 
 function InfoCard({ label, value }) {
@@ -944,8 +1001,56 @@ function FileComplaintForm({ onReset }) {
   }, [dealerCode, form.invoiceNo, isEdit]);
 
   const invoice = useMemo(() => invoices.find((i) => i.document_number === form.invoiceNo), [invoices, form.invoiceNo]);
+
+  // Display only: the invoice list newest first, with an optional month filter.
+  // The loaded list itself and how an invoice is picked stay as they are.
+  const [invoiceMonth, setInvoiceMonth] = useState('');
+  useEffect(() => setInvoiceMonth(''), [dealerCode]);
+  const monthKey = (i) => String(i.document_date || '').slice(0, 7);
+  const sortedInvoices = useMemo(
+    () => [...invoices].sort((a, b) => String(b.document_date || '').localeCompare(String(a.document_date || ''))),
+    [invoices],
+  );
+  const invoiceMonths = useMemo(() => {
+    const counts = new Map();
+    sortedInvoices.forEach((i) => {
+      const k = monthKey(i);
+      if (k) counts.set(k, (counts.get(k) || 0) + 1);
+    });
+    return [...counts].map(([key, count]) => ({
+      key,
+      count,
+      label: new Date(`${key}-01T00:00:00`).toLocaleDateString('en-IN', { month: 'short', year: 'numeric' }),
+    }));
+  }, [sortedInvoices]);
+  const shownInvoices = useMemo(() => {
+    if (!invoiceMonth) return sortedInvoices;
+    // Keep the picked invoice in the list, so the box does not go blank.
+    return sortedInvoices.filter((i) => monthKey(i) === invoiceMonth || i.document_number === form.invoiceNo);
+  }, [sortedInvoices, invoiceMonth, form.invoiceNo]);
   const branch = useMemo(() => branches.find((b) => b.name === sellingBranch), [branches, sellingBranch]);
   const isEndCustomer = form.origin === 'END_CUSTOMER';
+
+  // The picked lead's details (architect, project, city ...). A lead number saved
+  // earlier (edit mode) is looked up once, so its details show too.
+  const [lead, setLead] = useState(null);
+  const leadNumber = isEndCustomer ? form.leadNumber : '';
+  useEffect(() => {
+    if (!leadNumber) {
+      setLead(null);
+      return undefined;
+    }
+    if (lead?.lead_code === leadNumber) return undefined;
+    let cancelled = false;
+    complaintsApi
+      .searchLeads(leadNumber, true)
+      .then((rows) => !cancelled && setLead(rows[0] ?? { lead_code: leadNumber, missing: true }))
+      .catch(() => !cancelled && setLead(null));
+    return () => {
+      cancelled = true;
+    };
+  }, [leadNumber, lead?.lead_code]);
+
   const today = todayIso();
   const complaintDate = isEdit ? editState.complaintDate : today;
   const targetCloseDate = isEdit && editState.targetCloseDate ? editState.targetCloseDate : complaintDate ? addDays(complaintDate, CLOSE_WITHIN_DAYS) : '';
@@ -1210,7 +1315,6 @@ function FileComplaintForm({ onReset }) {
         physical_visit: form.physicalVisit === 'YES',
         physical_visit_date: form.physicalVisit === 'YES' ? form.visitDate : null,
         amount: Number(form.amount),
-        installation_context: form.installationContext,
         remarks: form.remarks,
         branchRemarks: form.branchRemarks,
         factoryResponse: factory ? form.factoryResponse : '',
@@ -1273,7 +1377,6 @@ function FileComplaintForm({ onReset }) {
         extraNames: extras.map((f) => f.name),
         certificateName: isEndCustomer ? certificate[0]?.name || '' : '',
         termiteName: needsTermite ? termite.map((f) => f.name).filter(Boolean).join(', ') : '',
-        installation: form.installationContext.trim(),
         filedAt: '',
         status: 'Registered',
         stage: message,
@@ -1317,6 +1420,8 @@ function FileComplaintForm({ onReset }) {
       actions={[{ label: backLabel, variant: 'secondary', onClick: () => toHistory() }]}
     >
       <form id="file-complaint-form" onSubmit={handleSubmit} noValidate className="flex w-full min-w-0 flex-col gap-4">
+        <OriginCards value={form.origin} onChange={changeOrigin} disabled={isEdit} />
+
         <nav aria-label="Progress" className="flex flex-wrap gap-2">
           {steps.map((s) => (
             <a
@@ -1338,11 +1443,9 @@ function FileComplaintForm({ onReset }) {
           ))}
         </nav>
 
-        <Section id="step-parties" step="A" icon={SECTION_ICONS.parties} title="Origination & dealer"  done={steps[0].done}>
+        <Section id="step-parties" step="A" icon={SECTION_ICONS.parties} title="Origination & Dealer" hint="Complaint source and dealer selection" done={steps[0].done}>
           <div className="grid grid-cols-1 gap-x-5 gap-y-4 md:grid-cols-2">
-            <div className="md:col-span-2">
-              <OriginCards value={form.origin} onChange={changeOrigin} disabled={isEdit} />
-            </div>
+            <div className="grid grid-cols-1 gap-x-5 gap-y-4 md:col-span-2 md:grid-cols-2">
 
             <div id="complaint-sellingBranch">
               <Select
@@ -1403,22 +1506,16 @@ function FileComplaintForm({ onReset }) {
                 <p className="mt-1.5 text-theme-xs text-gray-500">Dealers with sales in {form.sellingBranch || 'the selected branch'}.</p>
               )}
             </div>
+            </div>
 
             {dealer && (
-              <div id="complaint-dealer-details" className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:col-span-2">
-                <InfoCard label="Dealer Code" value={dealer.customer_code} />
-                <InfoCard label="Zone" value={dealer.zone} />
-                <InfoCard label="Selling Branch" value={dealer.selling_branch || form.sellingBranch} />
-                <InfoCard label="Market" value={dealer.market_name} />
-                <InfoCard label="Cluster" value={dealer.cluster_name} />
-                <InfoCard label="City" value={dealer.city} />
-                <InfoCard label="Salesman" value={dealer.salesman} />
+              <div className="md:col-span-2">
+                <DealerCard id="complaint-dealer-details" dealer={dealer} sellingBranch={form.sellingBranch} />
               </div>
             )}
 
             {(dealer || isEdit) && (
               <div id="complaint-dealer-addresses" className="md:col-span-2">
-                <p className={LABEL}>Dealer Addresses</p>
                 <DealerAddresses rows={addresses} loading={addressesLoading} />
               </div>
             )}
@@ -1467,48 +1564,44 @@ function FileComplaintForm({ onReset }) {
               </div>
             )}
             <div className="grid grid-cols-1 items-start gap-x-4 gap-y-4 sm:grid-cols-3 md:col-span-2">
-              <TextInput
-                id="complaint-dealer-mobile"
-                label="Dealer Mobile Number"
-                placeholder="Select a dealer"
-                value={dealer ? dealer.mobile_no || 'Not on file' : ''}
-                readOnly
-                disabled={isEdit}
-              />
-              <TextInput
-                id="complaint-dealer-email"
-                label="Dealer Email ID"
-                placeholder="Select a dealer"
-                value={dealer ? dealer.email || 'Not on file' : ''}
-                readOnly
-                disabled={isEdit}
-              />
-              <div id="complaint-visitDate" className="flex flex-col gap-3">
+              <div id="complaint-visitDate" className="grid grid-cols-1 items-start gap-x-4 gap-y-3 sm:col-span-2 sm:grid-cols-2">
                 <div>
-                  <p className={LABEL}>Physical Visit</p>
-                  <div className="grid w-full max-w-[12rem] grid-cols-2 gap-1 rounded-xl bg-gray-100 p-1" role="radiogroup" aria-label="Physical visit">
-                    {[['YES', 'Yes'], ['NO', 'No']].map(([value, text]) => {
-                      const active = form.physicalVisit === value;
-                      return (
-                        <button
-                          key={value}
-                          type="button"
-                          role="radio"
-                          aria-checked={active}
-                          disabled={isEdit}
-                          onClick={() => {
-                            set('physicalVisit', value);
-                            if (value === 'NO') set('visitDate', '');
-                          }}
-                          className={`flex h-9 items-center justify-center rounded-lg text-theme-sm font-medium transition-all focus:outline-none focus:ring-3 focus:ring-brand-500/15 disabled:cursor-not-allowed ${
-                            active ? 'bg-white text-brand-600 shadow-theme-sm' : 'text-gray-500 hover:text-gray-700 disabled:opacity-50'
+                  <p className={LABEL} id="complaint-physical-visit-label">
+                    <Req>Physical Visit</Req>
+                  </p>
+                  {(() => {
+                    const on = form.physicalVisit === 'YES';
+                    return (
+                      <button
+                        type="button"
+                        role="switch"
+                        aria-checked={on}
+                        aria-labelledby="complaint-physical-visit-label"
+                        disabled={isEdit}
+                        onClick={() => {
+                          set('physicalVisit', on ? 'NO' : 'YES');
+                          if (on) set('visitDate', '');
+                        }}
+                        className="flex h-11 items-center gap-3 focus:outline-none disabled:cursor-not-allowed disabled:opacity-60"
+                      >
+                        <span
+                          className={`relative inline-flex h-8 w-[4.5rem] shrink-0 items-center rounded-full border-2 transition-colors duration-200 ${
+                            on ? 'border-brand-500 bg-brand-500' : 'border-gray-300 bg-gray-200'
                           }`}
                         >
-                          {text}
-                        </button>
-                      );
-                    })}
-                  </div>
+                          <span className={`absolute text-[11px] font-bold uppercase tracking-wide ${on ? 'left-2.5 text-white' : 'right-3 text-gray-500'}`}>
+                            {on ? 'Yes' : 'No'}
+                          </span>
+                          <span
+                            className={`absolute top-0.5 h-6 w-6 rounded-full bg-white shadow-theme-sm transition-all duration-200 ${on ? 'left-[calc(100%-1.625rem)]' : 'left-0.5'}`}
+                          />
+                        </span>
+                        <span className={`text-theme-sm font-medium ${on ? 'text-brand-600' : 'text-gray-500'}`}>
+                          {on ? 'Visit done' : 'No visit'}
+                        </span>
+                      </button>
+                    );
+                  })()}
                 </div>
                 {form.physicalVisit === 'YES' && (
                   <TextInput
@@ -1553,23 +1646,57 @@ function FileComplaintForm({ onReset }) {
                   />
                 </div>
                 <div id="complaint-leadNumber">
-                  <TextInput
+                  <LeadPicker
                     id="complaint-lead-number"
                     label="Lead Number"
-                    placeholder="Enter the lead number"
                     value={form.leadNumber}
-                    onChange={(e) => set('leadNumber', e.target.value)}
-                    maxLength={50}
+                    onSelect={(picked) => {
+                      setLead(picked);
+                      set('leadNumber', picked?.lead_code || '');
+                    }}
                     disabled={isEdit}
                   />
                 </div>
+              </div>
+            )}
+
+            {isEndCustomer && lead && (
+              <div id="complaint-lead-details" className="md:col-span-2">
+                {lead.missing ? (
+                  <p className="text-theme-xs text-gray-500">Lead {lead.lead_code} is not in the lead report now.</p>
+                ) : (
+                  <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+                    <InfoCard label="Architect" value={lead.linked_architect} />
+                    <InfoCard label="Project" value={lead.project_name} />
+                    <InfoCard label="City" value={lead.city} />
+                    <InfoCard label="Linked Dealer" value={lead.linked_dealer} />
+                    <InfoCard label="Lead Status" value={lead.lead_status} />
+                  </div>
+                )}
               </div>
             )}
           </div>
         </Section>
 
         <Section id="step-invoice" step="B" icon={SECTION_ICONS.invoice} title="Invoice & product lines"  done={steps[1].done}>
-          <div className="mb-4 grid grid-cols-1 gap-x-5 gap-y-4 md:grid-cols-2">
+          <div className="mb-4 grid grid-cols-1 gap-x-5 gap-y-4 md:grid-cols-2 lg:grid-cols-[minmax(12rem,0.7fr)_1.3fr_1fr]">
+            <div id="complaint-invoiceMonth" className="md:col-span-2 lg:col-span-1">
+              <Select
+                id="complaint-invoice-month"
+                label="Invoice Month"
+                value={invoiceMonth}
+                onChange={(e) => setInvoiceMonth(e.target.value)}
+                disabled={isEdit || !dealerCode || invoicesState.loading || invoiceMonths.length === 0}
+              >
+                <option value="">All months{invoices.length ? ` (${invoices.length})` : ''}</option>
+                {invoiceMonths.map((m) => (
+                  <option key={m.key} value={m.key}>
+                    {m.label} ({m.count})
+                  </option>
+                ))}
+              </Select>
+              <p className="mt-1.5 text-theme-xs text-gray-500">Filter the invoice list by month.</p>
+            </div>
             <div id="complaint-invoiceNo">
               <Select
                 id="complaint-invoice"
@@ -1582,13 +1709,21 @@ function FileComplaintForm({ onReset }) {
                 <option value="">
                   {!dealerCode ? 'Select a dealer first' : invoicesState.loading ? 'Loading invoices…' : invoices.length === 0 ? 'No invoices found for this dealer' : '— select —'}
                 </option>
-                {invoices.map((i) => (
+                {shownInvoices.map((i) => (
                   <option key={i.document_number} value={i.document_number}>
                     {[i.document_number, i.document_date ? formatDate(i.document_date) : '', i.net_amount != null ? formatRupees(i.net_amount) : ''].filter(Boolean).join(' · ')}
                   </option>
                 ))}
               </Select>
-              {errors.invoiceNo && <p className={HINT_ERROR}>{errors.invoiceNo}</p>}
+              {errors.invoiceNo ? (
+                <p className={HINT_ERROR}>{errors.invoiceNo}</p>
+              ) : (
+                invoices.length > 0 && (
+                  <p className="mt-1.5 text-theme-xs text-gray-500">
+                    Latest invoice first{invoiceMonth ? ` · ${shownInvoices.length} in this month` : ''}.
+                  </p>
+                )
+              )}
               {invoicesState.error && <Alert variant="error" className="mt-2">{invoicesState.error}</Alert>}
             </div>
             <div id="complaint-amount">
@@ -1737,17 +1872,6 @@ function FileComplaintForm({ onReset }) {
               />
             </div>
 
-            {/* <div>
-              <label htmlFor="complaint-install" className={LABEL}>Installation Context</label>
-              <textarea
-                id="complaint-install"
-                rows={2}
-                placeholder="Optional notes"
-                value={form.installationContext}
-                onChange={(e) => set('installationContext', e.target.value)}
-                className={textareaClass}
-              />
-            </div> */}
             <div>
               <label htmlFor="complaint-remarks" className={LABEL}><Req>Dealer / Customer Remarks</Req></label>
               <textarea

@@ -174,8 +174,9 @@ const FILTERS = [
 
 // Pulls the employee details from the HR database, so the Excel sheet is not needed
 // for people who already have a login. It updates name, mobile, reporting manager and
-// the HR details (department, designation, grade, region, HR branch, dates). It does not
-// create logins and does not change status, email or the selling branch.
+// the HR details (department, designation, grade, region, HR branch, dates). A person
+// inactive in HR is switched to INACTIVE here and cannot log in. It does not create
+// logins and does not change email or the selling branch.
 function HrSyncCard({ onSynced }) {
   const [status, setStatus] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -223,6 +224,8 @@ function HrSyncCard({ onSynced }) {
       {result && (
         <Alert variant="success" className="mt-4">
           Read {result.received} people from the HR database. {result.profilesUpdated} logins updated.
+          {result.deactivated > 0 ? ` ${result.deactivated} logins switched off (inactive in HR).` : ''}
+          {result.reactivated > 0 ? ` ${result.reactivated} logins switched on again (active in HR).` : ''}
           {result.withoutLogin > 0 ? ` ${result.withoutLogin} HR people have no login yet.` : ''}
         </Alert>
       )}
@@ -539,7 +542,12 @@ export default function EmployeesPanel() {
                           </span>
                         </td>
                         <td className="whitespace-nowrap px-4 py-3.5">
-                          {perms.length === 0 ? (
+                          {employee.role === 'SUPERADMIN' ? (
+                            <span className="inline-flex items-center gap-1.5 rounded-full bg-brand-50 px-2.5 py-1 text-theme-xs font-semibold text-brand-600">
+                              <SparkIcon className="h-3.5 w-3.5" />
+                              Super Admin
+                            </span>
+                          ) : perms.length === 0 ? (
                             <span className="text-theme-xs text-gray-400">None</span>
                           ) : (
                             <button
@@ -556,22 +564,30 @@ export default function EmployeesPanel() {
                           )}
                         </td>
                         <td className="whitespace-nowrap px-4 py-3.5">
+                          {/* A Super Admin row allows only a password change: the Super Admin
+                              has every feature, and must not be switched off or deleted from here. */}
                           <div className="flex items-center justify-end gap-0.5">
-                            <ActionButton label="Edit features" onClick={() => startEditing(employee)}>
-                              <SparkIcon className="h-[18px] w-[18px]" />
-                            </ActionButton>
+                            {employee.role !== 'SUPERADMIN' && (
+                              <ActionButton label="Edit features" onClick={() => startEditing(employee)}>
+                                <SparkIcon className="h-[18px] w-[18px]" />
+                              </ActionButton>
+                            )}
                             <ActionButton label="Change password" onClick={() => openPasswordModal(employee)}>
                               <KeyRoundIcon className="h-[18px] w-[18px]" />
                             </ActionButton>
-                            <ActionButton label="Edit details" onClick={() => setDetailsUser(employee)}>
-                              <PencilIcon className="h-[18px] w-[18px]" />
-                            </ActionButton>
-                            <ActionButton label={employee.status === 'ACTIVE' ? 'Deactivate' : 'Activate'} tone="neutral" onClick={() => toggleStatus(employee)}>
-                              <PowerIcon className="h-[18px] w-[18px]" />
-                            </ActionButton>
-                            <ActionButton label="Delete" tone="danger" onClick={() => setDeleteTarget(employee)}>
-                              <TrashIcon className="h-[18px] w-[18px]" />
-                            </ActionButton>
+                            {employee.role !== 'SUPERADMIN' && (
+                              <>
+                                <ActionButton label="Edit details" onClick={() => setDetailsUser(employee)}>
+                                  <PencilIcon className="h-[18px] w-[18px]" />
+                                </ActionButton>
+                                <ActionButton label={employee.status === 'ACTIVE' ? 'Deactivate' : 'Activate'} tone="neutral" onClick={() => toggleStatus(employee)}>
+                                  <PowerIcon className="h-[18px] w-[18px]" />
+                                </ActionButton>
+                                <ActionButton label="Delete" tone="danger" onClick={() => setDeleteTarget(employee)}>
+                                  <TrashIcon className="h-[18px] w-[18px]" />
+                                </ActionButton>
+                              </>
+                            )}
                           </div>
                         </td>
                       </tr>

@@ -17,7 +17,7 @@ export const isVideoPath = (path) => String(path || '').split('/').pop().startsW
 const COLUMNS =
   'id, complaint_no, origin, dealer_code, dealer_name, branch_name, customer_name, customer_mobile, ' +
   'invoice_no, invoice_date, lines, amount, status, filed_by, filed_by_name, created_at, selling_branch, ' +
-  'installation_context, remarks, invoice_path, photo_paths, extra_paths, ' +
+  'remarks, invoice_path, photo_paths, extra_paths, ' +
   'current_approver_id, current_approver_name, manager_level, requested_level, rejection_reason, approved_at';
 // Added by migrations 20261124120000_complaint_register_details.sql and 20261124130000_complaint_edit.sql.
 const DETAIL_COLUMNS = ', lead_number, coordinator_remarks, complaint_date, dealer_mobile, dealer_email, physical_visit, physical_visit_date, manufacturing_factory, version, edited_at, edited_by_name, branch_remarks, factory_response, target_close_date, actual_close_date, cn_number, cn_date, cn_value, cn_path, factory_file_path, closed_at';
@@ -148,6 +148,14 @@ export const complaintsApi = {
     const { data, error } = await supabase.rpc('complaint_branches');
     fail(error);
     return data;
+  },
+
+  // Leads from the IT project's lead_details_reports, read live by the database
+  // (migration 20261210120000_complaint_lead_lookup.sql). exact = true returns the one saved lead.
+  async searchLeads(query, exact = false) {
+    const { data, error } = await supabase.rpc('complaint_search_leads', { p_query: query ?? '', p_exact: exact });
+    fail(error);
+    return data ?? [];
   },
 
   // Dealers with sales in one selling branch. The branch must be one of the
