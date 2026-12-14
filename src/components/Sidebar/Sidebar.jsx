@@ -5,6 +5,7 @@ import duroplyLogoBrown from '../../assets/duroply-logo-brown.png';
 import { NAV_ICONS } from './navIcons.jsx';
 import { theme } from '../../theme/themes.js';
 import { SilkWaves } from '../Decor/Decor.jsx';
+import { openDuroShop } from '../../lib/duroShopSso';
 
 // Sidebar colours come from the sidebar-* tokens (see src/theme/themes.js):
 // cream in the woodland theme, plain white in the TailAdmin theme. The
@@ -89,6 +90,39 @@ function NavGroup({ item, Icon, basePath, showText, onNavigate }) {
   );
 }
 
+// DuroShop: not a page of this app. A click opens DuroShop in a new tab, already signed in.
+function DuroShopItem({ item, Icon, showText, onNavigate }) {
+  const [busy, setBusy] = useState(false);
+  const handleClick = async () => {
+    if (busy) return;
+    setBusy(true);
+    onNavigate?.();
+    try {
+      await openDuroShop();
+    } catch (err) {
+      window.alert(err.message || 'Could not open DuroShop.');
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <li>
+      <button
+        type="button"
+        onClick={handleClick}
+        disabled={busy}
+        title={showText ? undefined : item.label}
+        className={`group relative flex w-full items-center rounded-lg px-3 text-left text-sidebar-text transition-colors hover:bg-sidebar-hover hover:text-sidebar-hover-text disabled:opacity-60 ${
+          theme.decor ? 'gap-[18px] px-5 py-3 text-[14.5px]' : 'gap-3 py-2 text-theme-sm font-medium'
+        } ${showText ? '' : 'lg:justify-center'}`}
+      >
+        {Icon && <span className="text-sidebar-icon group-hover:text-sidebar-hover-text"><Icon /></span>}
+        {showText && <span className="flex-1 truncate">{busy ? 'Opening…' : item.label}</span>}
+      </button>
+    </li>
+  );
+}
+
 export default function Sidebar({ consoleLabel, basePath, navItems: allNavItems, isCollapsed, isOpen, onClose }) {
   const showText = !isCollapsed || isOpen;
   // The woodland design lists only pages that are built (no "coming soon").
@@ -147,6 +181,9 @@ export default function Sidebar({ consoleLabel, basePath, navItems: allNavItems,
                 return (
                   <NavGroup key={item.key} item={item} Icon={Icon} basePath={basePath} showText={showText} onNavigate={onClose} />
                 );
+              }
+              if (item.action === 'duroshop') {
+                return <DuroShopItem key={item.key} item={item} Icon={Icon} showText={showText} onNavigate={onClose} />;
               }
               return (
                 <li key={item.key}>

@@ -247,8 +247,19 @@ function ItPeripheralsIcon() {
   );
 }
 
+// Shopping bag: opens the DuroShop app.
+function DuroShopIcon() {
+  return (
+    <svg viewBox="0 0 20 20" fill="none" className="h-6 w-6" aria-hidden="true">
+      <path d="M4.5 7h11l-.9 9.2a1.3 1.3 0 0 1-1.3 1.2H6.7a1.3 1.3 0 0 1-1.3-1.2L4.5 7Z" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" />
+      <path d="M7.5 9V5.8a2.5 2.5 0 0 1 5 0V9" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+    </svg>
+  );
+}
+
 // Looked up by item.key — see sidebarConfig.js for the canonical key list.
 export const NAV_ICONS = {
+  duroshop: DuroShopIcon,
   customerRequisition: CustomerRequisitionIcon,
   itPeripherals: ItPeripheralsIcon,
   expense: ExpenseIcon,

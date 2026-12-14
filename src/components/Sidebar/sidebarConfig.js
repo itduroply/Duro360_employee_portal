@@ -38,6 +38,9 @@ export const SIDEBAR_FEATURES = [
   // Its submenu is built per person by withVisitingCardPages() below.
   { key: 'visitingCard', label: 'Visiting Card', path: 'visiting-card', implemented: true },
   { key: 'notifications', label: 'Notifications', path: 'notifications', implemented: true },
+  // Opens the DuroShop app in a new tab, already signed in (see lib/duroShopSso.js). Not a page here.
+  // Shown to every Employee; DuroShop's own auth_check_email rule decides who gets in.
+  { key: 'duroshop', label: 'DuroShop', action: 'duroshop', implemented: true, alwaysVisible: true },
   { key: 'reports', label: 'Reports', path: 'reports', implemented: true },
   { key: 'auditLogs', label: 'Audit Logs', path: 'audit-logs', implemented: true },
   { key: 'simulator', label: 'Simulator', path: 'simulator', implemented: true, badge: 'Dev/Test' },
