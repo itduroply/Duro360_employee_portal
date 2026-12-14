@@ -1,10 +1,10 @@
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Alert from '../../components/common/Alert.jsx';
 import Button from '../../components/common/Button.jsx';
 import Modal from '../../components/common/Modal.jsx';
 import DataTable from '../../components/ModulePage/DataTable.jsx';
 import { creditApi } from './api/creditApi.js';
-import { formatDateTime, rupees } from './lib/format.js';
+import { formatDate, formatDateTime, rupees } from './lib/format.js';
 import { AttachmentLinks, RequestDetails, StatusPill, TextArea, TypePill, useList } from './components.jsx';
 
 const EVENT_LABEL = { sent: 'Sent', query: 'Query', reply: 'Reply', firstApproved: 'Level approval', approved: 'Approved', rejected: 'Rejected', closed: 'Closed' };
@@ -165,14 +165,82 @@ function Detail({ request }) {
   );
 }
 
+// Today as YYYY-MM-DD in local time, the same form as the valid up to date.
+function todayString() {
+  const d = new Date();
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
+// An approved request whose valid up to date has passed. Valid up to 14 Dec
+// is still valid on 14 Dec and expired from 15 Dec. A request with no valid up
+// to date (Permanent) never expires. Closed requests stay in Closed.
+function isExpired(row, today) {
+  return row.status === 'Approved' && Boolean(row.validUpTo) && String(row.validUpTo).slice(0, 10) < today;
+}
+
+// The EDP list does not carry the valid up to date. The detail of each request
+// does, so it is read from there once per request and kept for later reloads.
+// If the list starts to carry validUpTo, no detail is read.
+const DETAIL_BATCH = 4;
+function useValidUpTo(rows) {
+  const [dates, setDates] = useState({});
+  const asked = useRef(new Set());
+
+  useEffect(() => {
+    const todo = rows.filter((r) => r.validUpTo === undefined && !asked.current.has(r.id)).map((r) => r.id);
+    if (todo.length === 0) return;
+    todo.forEach((id) => asked.current.add(id));
+    // No cancel on cleanup: the ids are already marked as asked, so a stopped
+    // loop would leave them blank for good (React StrictMode runs this twice).
+    // Each date is kept by request id, so finishing late does no harm.
+    (async () => {
+      for (let i = 0; i < todo.length; i += DETAIL_BATCH) {
+        const batch = todo.slice(i, i + DETAIL_BATCH);
+        const found = await Promise.all(
+          batch.map((id) =>
+            creditApi.getEdpRequisitionThread(id).then(
+              (d) => d?.requisition?.validUpTo ?? '',
+              () => null
+            )
+          )
+        );
+        setDates((prev) => {
+          const next = { ...prev };
+          batch.forEach((id, k) => {
+            // A failed read is tried again on the next reload.
+            if (found[k] === null) asked.current.delete(id);
+            else next[id] = found[k];
+          });
+          return next;
+        });
+      }
+    })();
+  }, [rows]);
+
+  return useMemo(
+    () => rows.map((r) => (r.validUpTo !== undefined || dates[r.id] === undefined ? r : { ...r, validUpTo: dates[r.id] })),
+    [rows, dates]
+  );
+}
+
 // EDP sees every request. It cannot change one, except to close it after approval.
 export default function EdpPanel() {
   const { data, error, loading, reload } = useList(creditApi.getEdpRequisitions, 0, ['credit:edp']);
   const [selected, setSelected] = useState(null);
   const [notice, setNotice] = useState('');
 
-  const rows = data?.requisitions ?? [];
+  const listRows = useMemo(() => data?.requisitions ?? [], [data]);
+  const rows = useValidUpTo(listRows);
+  const today = todayString();
   const open = useMemo(() => rows.find((r) => r.id === selected) ?? null, [rows, selected]);
+
+  // Expired is cut out of Approved, so each approved request sits in one tab only.
+  const tabMatch = useCallback((row, tab) => {
+    if (tab === 'Approved') return row.status === 'Approved' && !isExpired(row, today);
+    if (tab === 'Expired') return isExpired(row, today);
+    return row.status === tab;
+  }, [today]);
 
   // Key columns, then Action: remark (optional), Close and the expand icon.
   const columns = [
@@ -189,6 +257,11 @@ export default function EdpPanel() {
     { key: 'requestType', label: 'Type', render: (r) => <TypePill value={r.requestType} /> },
     { key: 'requesterName', label: 'Requester' },
     { key: 'sentAt', label: 'Requisition date', render: (r) => formatDateTime(r.sentAt) },
+    { key: 'validUpTo', label: 'Valid up to', render: (r) => {
+      if (r.validUpTo === undefined) return <span className="text-gray-400">…</span>;
+      if (!r.validUpTo) return <span className="text-gray-400">—</span>;
+      return <span className={isExpired(r, today) ? 'text-error-600' : ''}>{formatDate(r.validUpTo)}</span>;
+    } },
     { key: 'decisionByName', label: 'Approved by', render: (r) => {
       // The list holds the person who decided. Only an approval counts here, not a rejection.
       const approved = r.status === 'Approved' || r.status === 'Closed';
@@ -206,7 +279,9 @@ export default function EdpPanel() {
       <div className="flex flex-col items-start gap-1">
         <StatusPill status={r.status} />
         {r.totalLevels > 1 && r.status === 'Pending' && <StatusNote>Level {r.approvalStage} pending from {r.assignedToName}</StatusNote>}
-        {r.status === 'Approved' && <StatusNote tone="success">Ready to close</StatusNote>}
+        {r.status === 'Approved' && (isExpired(r, today)
+          ? <StatusNote tone="warning">Expired</StatusNote>
+          : <StatusNote tone="success">Ready to close</StatusNote>)}
         {r.awaitingReply && <StatusNote tone="warning">Awaiting reply</StatusNote>}
       </div>
     ) },
@@ -228,7 +303,8 @@ export default function EdpPanel() {
       <DataTable
         title="All requests"
         rows={rows}
-        tabs={['All', 'Pending', 'Approved', 'Rejected', 'Closed']}
+        tabs={['All', 'Pending', 'Approved', 'Expired', 'Rejected', 'Closed']}
+        tabMatch={tabMatch}
         searchPlaceholder="Search dealer, request or requester"
         searchFields={['dealerName', 'dealerCode', 'ref', 'requesterName']}
         columns={columns}
