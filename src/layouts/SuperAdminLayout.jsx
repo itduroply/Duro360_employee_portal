@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import axiosClient from '../api/axiosClient';
 import ConsoleLayout from './ConsoleLayout.jsx';
-import { complaintRights, getSidebarForRole, visitingCardRights, withComplaintPages, withVisitingCardPages } from '../components/Sidebar/sidebarConfig.js';
+import { complaintRights, getSidebarForRole, visitingCardRights, withComplaintPages, withExpenseAdminPages, withVisitingCardPages } from '../components/Sidebar/sidebarConfig.js';
 import useComplaintAccess from '../pages/Complaints/useComplaintAccess.js';
 import useVisitingCardAccess from '../pages/VisitingCard/useVisitingCardAccess.js';
 
@@ -32,7 +32,7 @@ export default function SuperAdminLayout() {
 
   const rights = complaintRights({ isSuperAdmin: true, access: complaintAccess });
   const vcRights = visitingCardRights({ isSuperAdmin: true, access: vcAccess });
-  const navItems = withVisitingCardPages(withComplaintPages(getSidebarForRole('SUPERADMIN', { simulatorEnabled }), rights), vcRights);
+  const navItems = withExpenseAdminPages(withVisitingCardPages(withComplaintPages(getSidebarForRole('SUPERADMIN', { simulatorEnabled }), rights), vcRights));
 
   return (
     <ConsoleLayout

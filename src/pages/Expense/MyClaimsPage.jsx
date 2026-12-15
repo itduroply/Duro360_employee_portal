@@ -30,7 +30,7 @@ function StatusBanner({ claim }) {
       <Alert variant="warning">
         <p className="font-semibold text-gray-800">Returned by {returned.by || returned.label}</p>
         <p className="mt-1">&ldquo;{returned.comment}&rdquo;</p>
-        <p className="mt-1 text-theme-xs text-gray-500">Correct the claim and resubmit it. {['HR', 'HR_HEAD', 'FINANCE'].includes(returned.role) ? 'It comes straight back to the same reviewer if the amount does not go up.' : 'It starts again with your Reporting Manager.'}</p>
+        <p className="mt-1 text-theme-xs text-gray-500">Correct the claim and resubmit it. {['HR', 'HR_HEAD', 'ACCOUNTS', 'FINANCE'].includes(returned.role) ? 'It comes straight back to the same reviewer if the amount does not go up.' : 'It starts again with your Reporting Manager.'}</p>
       </Alert>
     );
   }
@@ -40,7 +40,7 @@ function StatusBanner({ claim }) {
   if (claim.status === 'Pending' && waiting) {
     return <Alert variant="info">Waiting with <span className="font-semibold">{waiting.label}</span>.</Alert>;
   }
-  if (claim.status === 'Passed') return <Alert variant="success">All approvals are done. The Finance Controller will release payment.</Alert>;
+  if (claim.status === 'Passed') return <Alert variant="success">Approved by Accounts. The claim is complete.</Alert>;
   if (claim.status === 'Paid') {
     return (
       <Alert variant="success">

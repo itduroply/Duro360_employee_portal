@@ -16,7 +16,8 @@ const withCommas = (value) => {
 const stripCommas = (value) => String(value ?? '').replace(/[^\d.]/g, '');
 
 // A list of people with a finder, used for the Complaint Coordinators and the accounts team.
-function TeamCard({ id, title, description, emptyText, members, setMembers, people }) {
+// Also used by the Expense approval teams page.
+export function TeamCard({ id, title, description, emptyText, members, setMembers, people }) {
   const [pick, setPick] = useState('');
   const [query, setQuery] = useState('');
   const chosen = useMemo(() => new Set(members.map((m) => m.id)), [members]);

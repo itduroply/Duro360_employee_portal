@@ -40,7 +40,7 @@ const KIND_LABEL = { claim: 'Claim', advance: 'Advance', travel: 'Travel request
 
 function checklistFor(item) {
   if (item.kind === 'claim' && (item.step_role === 'HR' || item.step_role === 'HR_HEAD')) return { title: 'HR review checklist', points: HR_POINTS, lines: true };
-  if (item.kind === 'claim' && item.step_role === 'FINANCE') return { title: 'In-depth check', points: FINANCE_POINTS, lines: true };
+  if (item.kind === 'claim' && (item.step_role === 'ACCOUNTS' || item.step_role === 'FINANCE')) return { title: 'Accounts check', points: FINANCE_POINTS, lines: true };
   if (item.kind === 'advance' && item.step_role === 'FINANCE') return { title: 'In-depth check', points: ADVANCE_POINTS, lines: false };
   return null;
 }
@@ -179,7 +179,7 @@ function ReviewModal({ item, onClose, onDone }) {
                 </div>
                 <div className="flex flex-col gap-2">
                   <Button isLoading={busy === 'approve'} disabled={Boolean(busy) || !ready} onClick={() => decide('approve')}>
-                    {item.kind === 'claim' && item.step_role === 'FINANCE' ? 'Proceed to AGM Accounts' : 'Approve'}
+                    {item.kind === 'claim' && item.step_role === 'ACCOUNTS' ? 'Approve (final)' : 'Approve'}
                   </Button>
                   {!ready && <p className="text-theme-xs text-gray-500">Tick every point{checklist?.lines ? ' and every line' : ''} to approve.</p>}
                   <div className="grid grid-cols-2 gap-2">

@@ -189,4 +189,18 @@ export const expenseApi = {
   async pay(kind, id) {
     return rpc('expense_pay', { p_kind: kind, p_id: id });
   },
+
+  // ---- Super Admin ----
+  // HR, HR Head and Accounts teams: [{ role, employeeCode, name }].
+  async adminTeam() {
+    return (await rpc('expense_admin_team')) || [];
+  },
+  // teams: { HR: [codes], HR_HEAD: [codes], ACCOUNTS: [codes] }. Saves all three at once.
+  async saveAdminTeam(teams) {
+    await rpc('expense_admin_save_team', { p: teams });
+  },
+  // Every submitted claim, with the step it is at and who it is waiting with.
+  async adminClaims() {
+    return (await rpc('expense_admin_claims')) || [];
+  },
 };

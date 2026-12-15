@@ -138,6 +138,16 @@ export function visitingCardRights({ isSuperAdmin = false, access = null, canFil
   };
 }
 
+// Expense pages only the Super Admin sees: who is in the HR, HR Head and
+// Accounts teams, and every claim with the step it is waiting at.
+export const EXPENSE_ADMIN_PAGES = [
+  { key: 'expenseAllClaims', label: 'All Claims', path: 'expense/all-claims', implemented: true },
+  { key: 'expenseTeams', label: 'Approval Teams', path: 'expense/teams', implemented: true },
+];
+export function withExpenseAdminPages(navItems) {
+  return navItems.map((item) => (item.key === 'expense' ? { ...item, children: [...(item.children ?? []), ...EXPENSE_ADMIN_PAGES] } : item));
+}
+
 // Gives the Visiting Card item its submenu, with the waiting counts on the approval pages.
 export function withVisitingCardPages(navItems, rights) {
   const children = VISITING_CARD_PAGES.filter((page) =>

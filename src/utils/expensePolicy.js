@@ -298,15 +298,12 @@ export function evaluateClaim(claim, { grade, travelRequests = [] } = {}) {
   return { result, issues, route: buildRoute(result, issues, claim) };
 }
 
-// The approval route in the order of BRD section 6.5 (v1.2): Reporting Manager,
-// extra approver, HR review (the HR Head if there is a variance), Finance
-// Controller, AGM Accounts.
+// The claim route (same as expense_build_steps in the database): Reporting
+// Manager, then HR (the HR Head when the claim is against policy), then
+// Accounts. The Accounts approval is the last one.
 export function buildRoute(result) {
-  const route = ['Reporting Manager'];
-  if (result === 'Variance') route.push('Variance approver');
-  if (result === 'Exception') route.push('MD / Designated Authority');
-  route.push(result === 'Variance' ? 'HR Head review' : 'HR review', 'Finance Controller (in-depth check)', 'AGM Accounts');
-  return route;
+  const against = result === 'Variance' || result === 'Exception';
+  return ['Reporting Manager', against ? 'HR Head' : 'HR', 'Accounts'];
 }
 
 export const ADVANCE_ROUTE = ['Reporting Manager', 'Finance Controller (in-depth check)', 'AGM Accounts', 'Finance Controller (issue)'];

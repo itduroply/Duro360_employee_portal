@@ -19,7 +19,7 @@ const ReceiptIcon = () => (<svg {...iconProps}><path d="M6 3h12v18l-2.2-1.5L13.6
 const ArrowIcon = () => (<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6" /></svg>);
 
 const CARDS = [
-  { key: 'outstation', title: 'Outstation Travel', Icon: PlaneIcon, tone: 'bg-brand-50 text-brand-500', hint: 'Trips beyond 50 km with an overnight stay. Fare, hotel, food and daily allowance.' },
+  { key: 'outstation', title: 'Outstation Travel', Icon: PlaneIcon, tone: 'bg-brand-50 text-brand-500'},
   { key: 'local', title: 'Local Conveyance', Icon: CarIcon, tone: 'bg-brand-50 text-brand-500', hint: 'Taxi, own two- or four-wheeler, toll, parking, repairs and daily allowance.' },
   { key: 'other', title: 'Other Expenses', Icon: ReceiptIcon, tone: 'bg-brand-50 text-brand-500', hint: 'Marketing, sales promotion, food vouchers, other business costs and daily allowance.' },
 ];
@@ -324,10 +324,10 @@ function ClaimForm({ profile, draft, travel, advances }) {
 
       {claim && (
         <div className="flex min-w-0 flex-col gap-5">
-          <div className={PANEL}>
+          {/* <div className={PANEL}>
             <p className="mb-4 text-theme-xs font-semibold uppercase tracking-wider text-gray-400">Your details</p>
             <div className="grid gap-5 sm:grid-cols-3">{profileFields}</div>
-          </div>
+          </div> */}
 
           <div className="overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-theme-sm">
             <div className="h-1 bg-accent-stripe" />
@@ -379,7 +379,7 @@ function ClaimForm({ profile, draft, travel, advances }) {
 
             {outstation && (
               <>
-                <Section step={next()} icon={SECTION_ICONS.travel} title="Travel and payments" hint="Mode of travel and what the company paid." done={sectionDone.travel}>
+                <Section step={next()} icon={SECTION_ICONS.travel} title="Travel and payments"  done={sectionDone.travel}>
                   <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
                     <Field label="Mode of travel">
                       <Select value={claim.mode} onChange={(e) => set({ mode: e.target.value })}>
