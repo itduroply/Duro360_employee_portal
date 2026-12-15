@@ -1,7 +1,5 @@
 import { supabase } from './supabaseClient';
 
-const DUROSHOP_LOGIN_URL = 'https://duroshop-app.vercel.app/login';
-
 // Opens DuroShop in a new tab, already signed in as the current Duro360 user.
 // Call it straight from a click handler: the tab is opened before the await, or the
 // browser's pop-up blocker would stop it.
@@ -22,8 +20,8 @@ export async function openDuroShop() {
     if (tab) tab.location.href = data.url;
     else window.location.href = data.url;
   } catch (err) {
-    // Fall back to DuroShop's normal login page, and tell the caller why.
-    if (tab) tab.location.href = DUROSHOP_LOGIN_URL;
+    // Do not show DuroShop's login page: close the empty tab and let the caller show why.
+    if (tab) tab.close();
     throw err;
   }
 }
