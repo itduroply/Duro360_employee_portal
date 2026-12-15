@@ -16,7 +16,6 @@ const iconProps = { width: 26, height: 26, viewBox: '0 0 24 24', fill: 'none', s
 const PlaneIcon = () => (<svg {...iconProps}><path d="M17.8 19.2 16 11l3.5-3.5a2.1 2.1 0 0 0-3-3L13 8 4.8 6.2 3.4 7.6l6.4 3.4-3.3 3.3-2.8-.4L2.4 15.4l4 1.7 1.7 4 1.5-1.3-.4-2.8L12.5 14l3.4 6.4z" /></svg>);
 const CarIcon = () => (<svg {...iconProps}><path d="M5 17h14M3 13l2-6a2 2 0 0 1 1.9-1.4h10.2A2 2 0 0 1 19 7l2 6v4a1 1 0 0 1-1 1h-1.5M3 13v4a1 1 0 0 0 1 1h1.5M3 13h18" /><circle cx="7.5" cy="17" r="1.8" /><circle cx="16.5" cy="17" r="1.8" /></svg>);
 const ReceiptIcon = () => (<svg {...iconProps}><path d="M6 3h12v18l-2.2-1.5L13.6 21 12 19.5 10.4 21l-2.2-1.5L6 21z" /><path d="M9 8h6M9 12h6" /></svg>);
-const ArrowIcon = () => (<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6" /></svg>);
 
 const CARDS = [
   { key: 'outstation', title: 'Outstation Travel', Icon: PlaneIcon, tone: 'bg-brand-50 text-brand-500'},
@@ -96,69 +95,83 @@ function LineEditor({ index, line, card, claim, grade, onChange, onRemove }) {
         </span>
         <button type="button" onClick={onRemove} className="text-theme-xs font-medium text-error-600 hover:underline">Remove</button>
       </div>
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <Field label="Expense type" className="sm:col-span-2">
-          <Select value={line.type} onChange={(e) => set({ type: e.target.value })}>
-            {types.map((x) => <option key={x.key} value={x.key}>{x.label}</option>)}
-          </Select>
-        </Field>
-        <Field label={stay ? 'Check-in date' : 'Date'}>
-          <Input type="date" max={todayIso()} min={card === 'outstation' ? claim.departDate : undefined} value={line.date} onChange={(e) => set({ date: e.target.value })} />
-        </Field>
-        {stay && (
-          <Field label="Check-out date" hint={line.date && line.checkout ? `${nightsOf(line)} night(s)` : 'One date twice is one night.'}>
-            <Input type="date" min={line.date || undefined} value={line.checkout} onChange={(e) => set({ checkout: e.target.value })} />
-          </Field>
-        )}
-        {auto ? (
-          <Field label="Amount (calculated)">
-            <Input value={money(lineAmount(line, grade))} readOnly className="bg-gray-100" />
-          </Field>
-        ) : (
-          <Field label="Amount (₹)">
-            <Input type="number" min="0" inputMode="decimal" value={line.amount} onChange={(e) => set({ amount: e.target.value })} />
-          </Field>
-        )}
-        {!auto && t.bill !== 'auto' && (
-          <Field label="GST on the bill (₹)" hint="Limits compare the amount before GST.">
-            <Input type="number" min="0" value={line.gst} onChange={(e) => set({ gst: e.target.value })} />
-          </Field>
-        )}
-        {t.needsGst && (
-          <Field label="Hotel GST number">
-            <Input maxLength={15} value={line.gstNo} onChange={(e) => set({ gstNo: e.target.value.toUpperCase() })} placeholder="15 characters" />
-          </Field>
-        )}
-        {line.type === 'boarding' && (
-          <Field label="Days">
-            <Input type="number" min="1" value={line.days} onChange={(e) => set({ days: e.target.value })} />
-          </Field>
-        )}
-        {(t.needsMode) && (
-          <Field label="Mode">
-            <Select value={line.mode} onChange={(e) => set({ mode: e.target.value })}>
-              <option value="">Select mode</option>
-              {ALL_LOCAL_MODES.map((m) => <option key={m} value={m}>{m}</option>)}
+      {/* Every line keeps the same rows:
+          1. Expense type · Date (check-in, check-out) · Amount
+          2. GST · Particulars · Bill
+          3. Extra fields for some types (hotel GST no., days, mode, place) */}
+      <div className="flex flex-col gap-3">
+        <div className={`grid gap-3 sm:grid-cols-2 ${stay ? 'lg:grid-cols-5' : 'lg:grid-cols-4'}`}>
+          <Field label="Expense type" className="sm:col-span-2">
+            <Select value={line.type} onChange={(e) => set({ type: e.target.value })}>
+              {types.map((x) => <option key={x.key} value={x.key}>{x.label}</option>)}
             </Select>
           </Field>
-        )}
-        {(t.needsMode || line.type === 'taxi') && (
-          <Field label="Place visited">
-            <Input value={line.place} onChange={(e) => set({ place: e.target.value })} />
+          <Field label={stay ? 'Check-in date' : 'Date'}>
+            <Input type="date" max={todayIso()} min={card === 'outstation' ? claim.departDate : undefined} value={line.date} onChange={(e) => set({ date: e.target.value })} />
           </Field>
-        )}
-        <Field label="Particulars" className="sm:col-span-2">
-          <Input value={line.particulars} onChange={(e) => set({ particulars: e.target.value })} />
-        </Field>
-        {!auto && (
-          <Field label={t.bill === 'yes' ? 'Bill (photo or PDF) — required' : 'Bill (photo or PDF)'} hint={line.billName || undefined}>
-            <input
-              type="file"
-              accept="image/*,application/pdf"
-              onChange={(e) => set({ billName: e.target.files?.[0]?.name || '' })}
-              className="block w-full text-theme-sm text-gray-600 file:mr-3 file:rounded-lg file:border-0 file:bg-brand-50 file:px-3 file:py-2 file:text-theme-sm file:font-medium file:text-brand-600"
-            />
+          {stay && (
+            <Field label="Check-out date" hint={line.date && line.checkout ? `${nightsOf(line)} night(s)` : 'One date twice is one night.'}>
+              <Input type="date" min={line.date || undefined} value={line.checkout} onChange={(e) => set({ checkout: e.target.value })} />
+            </Field>
+          )}
+          {auto ? (
+            <Field label="Amount (calculated)">
+              <Input value={money(lineAmount(line, grade))} readOnly className="bg-gray-100" />
+            </Field>
+          ) : (
+            <Field label="Amount (₹)">
+              <Input type="number" min="0" inputMode="decimal" value={line.amount} onChange={(e) => set({ amount: e.target.value })} />
+            </Field>
+          )}
+        </div>
+
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          {!auto && (
+            <Field label="GST on the bill (₹)" hint="Limits compare the amount before GST.">
+              <Input type="number" min="0" value={line.gst} onChange={(e) => set({ gst: e.target.value })} />
+            </Field>
+          )}
+          <Field label="Particulars" className={auto ? 'sm:col-span-2 lg:col-span-4' : 'sm:col-span-2'}>
+            <Input value={line.particulars} onChange={(e) => set({ particulars: e.target.value })} />
           </Field>
+          {!auto && (
+            <Field label={t.bill === 'yes' ? 'Bill (photo or PDF) — required' : 'Bill (photo or PDF)'} hint={line.billName || undefined}>
+              <input
+                type="file"
+                accept="image/*,application/pdf"
+                onChange={(e) => set({ billName: e.target.files?.[0]?.name || '' })}
+                className="block w-full text-theme-sm text-gray-600 file:mr-3 file:rounded-lg file:border-0 file:bg-brand-50 file:px-3 file:py-2 file:text-theme-sm file:font-medium file:text-brand-600"
+              />
+            </Field>
+          )}
+        </div>
+
+        {(t.needsGst || line.type === 'boarding' || t.needsMode || line.type === 'taxi') && (
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            {t.needsGst && (
+              <Field label="Hotel GST number">
+                <Input maxLength={15} value={line.gstNo} onChange={(e) => set({ gstNo: e.target.value.toUpperCase() })} placeholder="15 characters" />
+              </Field>
+            )}
+            {line.type === 'boarding' && (
+              <Field label="Days">
+                <Input type="number" min="1" value={line.days} onChange={(e) => set({ days: e.target.value })} />
+              </Field>
+            )}
+            {t.needsMode && (
+              <Field label="Mode">
+                <Select value={line.mode} onChange={(e) => set({ mode: e.target.value })}>
+                  <option value="">Select mode</option>
+                  {ALL_LOCAL_MODES.map((m) => <option key={m} value={m}>{m}</option>)}
+                </Select>
+              </Field>
+            )}
+            {(t.needsMode || line.type === 'taxi') && (
+              <Field label="Place visited">
+                <Input value={line.place} onChange={(e) => set({ place: e.target.value })} />
+              </Field>
+            )}
+          </div>
         )}
       </div>
       {hint && <p className="mt-3 text-theme-xs text-gray-500">{hint}</p>}
@@ -191,7 +204,8 @@ export default function NewClaimPage() {
 
 function ClaimForm({ profile, draft, travel, advances }) {
   const navigate = useNavigate();
-  const [claim, setClaim] = useState(() => draft ?? null);
+  // No chooser screen: a new claim opens as Outstation Travel; the tabs switch the type.
+  const [claim, setClaim] = useState(() => draft ?? emptyClaim('outstation', profile));
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
   const [showIssues, setShowIssues] = useState(false);
@@ -274,32 +288,7 @@ function ClaimForm({ profile, draft, travel, advances }) {
 
   return (
     <>
-      {!claim ? (
-        <div className={PANEL}>
-          <h2 className="text-theme-xl font-semibold text-gray-800">What are you claiming?</h2>
-          <p className="mt-1 text-theme-sm text-gray-500">Choose one. Daily allowance can be added under all three.</p>
-          <div className="mt-5 grid gap-4 md:grid-cols-3">
-            {CARDS.map((c) => (
-              <button
-                key={c.key}
-                type="button"
-                onClick={() => choose(c.key)}
-                className="group flex h-full flex-col rounded-2xl border border-gray-200 bg-white p-5 text-left transition-all duration-200 hover:-translate-y-0.5 hover:border-brand-300 hover:shadow-theme-md focus:outline-none focus:ring-3 focus:ring-brand-500/15"
-              >
-                <span className={`flex h-12 w-12 items-center justify-center rounded-xl ${c.tone}`}><c.Icon /></span>
-                <p className="mt-5 text-base font-semibold text-gray-800">{c.title}</p>
-                <p className="mt-1.5 flex-1 text-theme-sm text-gray-500">{c.hint}</p>
-                <span className="mt-5 inline-flex items-center gap-2 text-theme-sm font-semibold text-brand-500">
-                  Start
-                  <span className="transition-transform duration-200 group-hover:translate-x-1"><ArrowIcon /></span>
-                </span>
-              </button>
-            ))}
-          </div>
-          <p className="mt-5 text-theme-xs text-gray-500">Monthly fuel claims for the sales team and deployment allowance are not in this release.</p>
-        </div>
-      ) : (
-        <div role="tablist" aria-label="Claim type" className="grid grid-cols-3 gap-1 rounded-xl bg-gray-100 p-1">
+      <div role="tablist" aria-label="Claim type" className="grid grid-cols-3 gap-1 rounded-xl bg-gray-100 p-1">
           {CARDS.map((c) => {
             const on = claim.card === c.key;
             return (
@@ -317,9 +306,8 @@ function ClaimForm({ profile, draft, travel, advances }) {
             );
           })}
         </div>
-      )}
 
-      {error && <Alert variant="error">{error}</Alert>}
+      {error &&<Alert variant="error">{error}</Alert>}
       {notice && <Alert variant="success">{notice}</Alert>}
 
       {claim && (
@@ -354,8 +342,8 @@ function ClaimForm({ profile, draft, travel, advances }) {
 
           <div className="flex min-w-0 flex-col gap-5">
             <Section step={next()} icon={SECTION_ICONS.route} title={outstation ? 'Trip details' : 'Purpose and date'} hint={active.hint} done={sectionDone.purpose && (!outstation || sectionDone.route)}>
-              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                <Field label="Purpose">
+              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                <Field label="Purpose" className="sm:col-span-2">
                   <TextArea rows={1} className="!h-11 min-h-0 resize-none" value={claim.purpose} onChange={(e) => set({ purpose: e.target.value })} placeholder="Why was this expense incurred?" />
                 </Field>
                 {!outstation && (
@@ -380,7 +368,7 @@ function ClaimForm({ profile, draft, travel, advances }) {
             {outstation && (
               <>
                 <Section step={next()} icon={SECTION_ICONS.travel} title="Travel and payments"  done={sectionDone.travel}>
-                  <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                  <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
                     <Field label="Mode of travel">
                       <Select value={claim.mode} onChange={(e) => set({ mode: e.target.value })}>
                         <option value="train">Train</option><option value="bus">Bus</option><option value="air">Air (economy)</option>
@@ -394,7 +382,7 @@ function ClaimForm({ profile, draft, travel, advances }) {
                         </Select>
                       </Field>
                     ) : null}
-                    <Field label="Linked travel request" hint="Only approved requests are listed." className={claim.mode === 'train' ? '' : 'sm:col-span-1'}>
+                    <Field label="Linked travel request" hint="Only approved requests are listed." className={claim.mode === 'train' ? 'lg:col-span-2' : 'lg:col-span-3'}>
                       <Select value={claim.linkedTr} onChange={(e) => set({ linkedTr: e.target.value })}>
                         <option value="">None</option>
                         {approvedTravel.map((t) => <option key={t.id} value={t.id}>{t.number} · {t.fromCity} to {t.toCity}</option>)}
@@ -402,10 +390,8 @@ function ClaimForm({ profile, draft, travel, advances }) {
                     </Field>
                     <Field label="Company paid the ticket (₹)"><Input type="number" min="0" value={claim.ticketPaid} onChange={(e) => set({ ticketPaid: e.target.value })} /></Field>
                     <Field label="Company paid the hotel (₹)"><Input type="number" min="0" value={claim.hotelPaid} onChange={(e) => set({ hotelPaid: e.target.value })} /></Field>
-                    <div className="grid gap-4 sm:col-span-2 sm:grid-cols-2 lg:col-span-3">
-                      {checkTile('Company arranged the stay', claim.companyStay, (v) => set({ companyStay: v }))}
-                      {checkTile('Claim daily allowance', claim.claimDA, (v) => set({ claimDA: v }))}
-                    </div>
+                    {checkTile('Company arranged the stay', claim.companyStay, (v) => set({ companyStay: v }))}
+                    {checkTile('Claim daily allowance', claim.claimDA, (v) => set({ claimDA: v }))}
                   </div>
                 </Section>
               </>

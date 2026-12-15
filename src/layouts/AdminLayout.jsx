@@ -2,9 +2,10 @@ import { useEffect, useState } from 'react';
 import { useAuth } from '../context/AuthContext.jsx';
 import axiosClient from '../api/axiosClient';
 import ConsoleLayout from './ConsoleLayout.jsx';
-import { complaintRights, getSidebarForRole, visitingCardRights, withComplaintPages, withVisitingCardPages } from '../components/Sidebar/sidebarConfig.js';
+import { complaintRights, getSidebarForRole, visitingCardRights, withComplaintPages, withExpensePages, withVisitingCardPages } from '../components/Sidebar/sidebarConfig.js';
 import useComplaintAccess from '../pages/Complaints/useComplaintAccess.js';
 import useVisitingCardAccess from '../pages/VisitingCard/useVisitingCardAccess.js';
+import useExpenseAccess from '../pages/Expense/useExpenseAccess.js';
 
 /**
  * Admin Console -- role-gated on the frontend (UX only) AND, for every API
@@ -25,6 +26,7 @@ export default function AdminLayout() {
   // even without the permission; the submenu then only holds My Approvals.
   const { access: complaintAccess, refresh: refreshComplaintAccess } = useComplaintAccess();
   const { access: vcAccess, refresh: refreshVcAccess } = useVisitingCardAccess();
+  const { access: expenseAccess } = useExpenseAccess();
   const complaintApprover = Boolean(complaintAccess?.isAccounts || complaintAccess?.isCoordinator || complaintAccess?.pending > 0 || complaintAccess?.hasHistory);
 
   useEffect(() => {
@@ -57,14 +59,23 @@ export default function AdminLayout() {
   const vcPermissions = (vcRights.canApprove || vcRights.isAdmin) && !(permissions ?? []).includes('visitingCard')
     ? [...(permissions ?? []), 'visitingCard']
     : permissions;
-  const navItems = withVisitingCardPages(withComplaintPages(getSidebarForRole('ADMIN', { permissions: vcPermissions, simulatorEnabled }), rights), vcRights);
+  // Expense shows for people given it, and also for anyone in an Expense team or with reports,
+  // so an HR, Accounts member or Reporting Manager reaches the claims waiting for them.
+  const expenseApprover = Boolean(expenseAccess?.reviewer || expenseAccess?.hasReports);
+  const expensePermissions = expenseApprover && !(vcPermissions ?? []).includes('expense')
+    ? [...(vcPermissions ?? []), 'expense']
+    : vcPermissions;
+  const navItems = withExpensePages(
+    withVisitingCardPages(withComplaintPages(getSidebarForRole('ADMIN', { permissions: expensePermissions, simulatorEnabled }), rights), vcRights),
+    { isSuperAdmin: false, reviewer: Boolean(expenseAccess?.reviewer) },
+  );
 
   return (
     <ConsoleLayout
       consoleLabel="ADMIN CONSOLE"
       basePath="/admin"
       navItems={navItems}
-      outletContext={{ simulatorEnabled, complaintAccess, complaintRights: rights, refreshComplaintAccess, vcAccess, vcRights, refreshVcAccess }}
+      outletContext={{ expenseAccess, simulatorEnabled, complaintAccess, complaintRights: rights, refreshComplaintAccess, vcAccess, vcRights, refreshVcAccess }}
     />
   );
 }

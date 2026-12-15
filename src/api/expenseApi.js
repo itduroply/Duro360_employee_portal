@@ -42,6 +42,12 @@ const claimFromRow = (r, steps = []) => ({
   stage: r.stage,
   cycle: r.cycle,
   paymentRef: r.payment_ref,
+  paymentMode: r.payment_mode,
+  paymentDate: r.payment_date,
+  paymentNote: r.payment_note,
+  paidByName: r.paid_by_name,
+  ticketPaid: Number(r.ticket_paid) || 0,
+  hotelPaid: Number(r.hotel_paid) || 0,
   netPayable: r.net_payable == null ? null : Number(r.net_payable),
   advanceApplied: Number(r.advance_applied) || 0,
   paidAt: r.paid_at,
@@ -65,9 +71,20 @@ const travelFromRow = (r, steps = []) => ({
   createdAt: r.created_at, employeeName: r.employee_name, employeeCode: r.employee_code, steps, route: steps.map((s) => s.label),
 });
 const stepFromRow = (s) => ({
-  id: s.id, seq: s.seq, label: s.label, role: s.step_role, state: s.state, by: s.acted_by_name, at: s.acted_at,
-  comment: s.comment, checks: s.checks,
+  id: s.id, seq: s.seq, label: s.label, role: s.step_role, kind: s.step_kind || 'approve', state: s.state, by: s.acted_by_name,
+  byCode: s.acted_by_code, at: s.acted_at, comment: s.comment, checks: s.checks,
 });
+
+// Rows come in pages of 1000; read them all.
+async function readAll(build) {
+  const out = [];
+  for (let from = 0; ; from += 1000) {
+    const { data, error } = await build().range(from, from + 999);
+    fail(error);
+    out.push(...(data || []));
+    if (!data || data.length < 1000) return out;
+  }
+}
 
 async function stepsFor(kind, ids) {
   if (!ids.length) return {};
@@ -186,16 +203,50 @@ export const expenseApi = {
   async decide(kind, id, action, comment, checks) {
     await rpc('expense_decide', { p_kind: kind, p_id: id, p_action: action, p_comment: comment || null, p_checks: checks || {} });
   },
-  async pay(kind, id) {
-    return rpc('expense_pay', { p_kind: kind, p_id: id });
+  // Claim: Accounts Level 1 marks the payment done. details = { reference, mode, date, note }.
+  // Advance: the Finance Controller issues it (details not used).
+  async pay(kind, id, details = {}) {
+    return rpc('expense_pay', { p_kind: kind, p_id: id, p_details: details });
+  },
+
+  // ---- reviewer views (HR, HR Head, Accounts, Super Admin). Row Level Security decides what comes back. ----
+  // Every submitted claim with its lines and steps, for the dashboard, desks and reports.
+  async reviewClaims() {
+    const rows = await readAll(() => supabase.from('expense_claim').select('*').neq('status', 'Draft').order('submitted_at', { ascending: false }));
+    const ids = rows.map((r) => r.id);
+    const lines = [];
+    const steps = {};
+    // 150 claims at a time keeps the steps (5 a claim) under the 1000-row page.
+    for (let i = 0; i < ids.length; i += 150) {
+      const part = ids.slice(i, i + 150);
+      lines.push(...await readAll(() => supabase.from('expense_claim_line').select('*').in('claim_id', part).order('seq')));
+      Object.assign(steps, await stepsFor('claim', part));
+    }
+    const byClaim = {};
+    lines.forEach((l) => { (byClaim[l.claim_id] ||= []).push(l); });
+    return rows.map((r) => ({ ...claimFromRow(r, steps[r.id] || []), dbLines: byClaim[r.id] || [] }));
+  },
+  // Claims the signed-in person has already acted on (approved, returned, rejected or paid), newest first.
+  async doneByMe(code) {
+    if (!code) return [];
+    const steps = await readAll(() => supabase.from('expense_step').select('*').eq('kind', 'claim').eq('acted_by_code', code).order('acted_at', { ascending: false }));
+    if (!steps.length) return [];
+    const ids = [...new Set(steps.map((s) => s.ref_id))];
+    const claims = {};
+    for (let i = 0; i < ids.length; i += 150) {
+      const { data, error } = await supabase.from('expense_claim').select('*').in('id', ids.slice(i, i + 150));
+      fail(error);
+      (data || []).forEach((r) => { claims[r.id] = claimFromRow(r); });
+    }
+    return steps.filter((s) => claims[s.ref_id]).map((s) => ({ step: stepFromRow(s), claim: claims[s.ref_id] }));
   },
 
   // ---- Super Admin ----
-  // HR, HR Head and Accounts teams: [{ role, employeeCode, name }].
+  // HR, HR Head, Accounts Level 1 and Level 2 teams: [{ role, employeeCode, name }].
   async adminTeam() {
     return (await rpc('expense_admin_team')) || [];
   },
-  // teams: { HR: [codes], HR_HEAD: [codes], ACCOUNTS: [codes] }. Saves all three at once.
+  // teams: { HR: [codes], HR_HEAD: [codes], ACCOUNTS_L1: [codes], ACCOUNTS_L2: [codes] }. Saves all at once.
   async saveAdminTeam(teams) {
     await rpc('expense_admin_save_team', { p: teams });
   },

@@ -9,17 +9,18 @@ import { ResultPill, Skeleton, fmtDate, useLoad } from './expenseUi.jsx';
 import { ClaimBody, CARD_LABEL } from './MyClaimsPage.jsx';
 
 // Super Admin view of every submitted claim, grouped by where it waits.
-const TABS = ['All', 'Reporting Manager', 'HR', 'HR Head', 'Accounts', 'Approved', 'Returned', 'Rejected'];
+const TABS = ['All', 'Reporting Manager', 'HR', 'HR Head', 'Accounts Level 1', 'Accounts Level 2', 'Payment', 'Paid', 'Returned', 'Rejected'];
 
 // The step a pending claim waits at. Step 1 is the Reporting Manager (or the MD
 // when the HR file has no manager). The later steps carry their team name as label.
 function waitingAt(c) {
+  if (c.status === 'Passed') return 'Payment';
   if (c.status !== 'Pending') return null;
   return c.stage === 0 ? 'Reporting Manager' : c.step_label;
 }
 
 function matchTab(c, tab) {
-  if (tab === 'Approved') return c.status === 'Passed' || c.status === 'Paid';
+  if (tab === 'Paid') return c.status === 'Paid';
   if (tab === 'Returned' || tab === 'Rejected') return c.status === tab;
   return waitingAt(c) === tab;
 }
@@ -38,7 +39,7 @@ function ClaimDetail({ id }) {
         {data.result && <ResultPill result={data.result} />}
         {data.cycle > 1 && <span className="text-theme-xs text-gray-500">Cycle {data.cycle}</span>}
       </div>
-      <ClaimBody claim={data} history={data.history ?? []} />
+      <ClaimBody claim={data} />
     </div>
   );
 }
@@ -68,7 +69,7 @@ export default function AllClaimsPage() {
       const days = daysSince(c.last_action_at || c.submitted_at);
       return (
         <div>
-          <p>{c.step_label}</p>
+          <p>{at === 'Payment' ? 'Payment (Accounts Level 1)' : c.step_label}</p>
           <p className="text-theme-xs font-normal text-gray-500">{c.waiting_with || 'Nobody assigned'}{days != null ? ` · ${days === 0 ? 'today' : `${days} day${days === 1 ? '' : 's'}`}` : ''}</p>
         </div>
       );
@@ -88,8 +89,8 @@ export default function AllClaimsPage() {
         items={[
           { label: 'With Reporting Manager', value: String(count('Reporting Manager')), icon: 'outstanding', tone: 'warning' },
           { label: 'With HR / HR Head', value: String(count('HR') + count('HR Head')), icon: 'queries', tone: 'brand' },
-          { label: 'With Accounts', value: String(count('Accounts')), icon: 'payments', tone: 'brand' },
-          { label: 'Approved', value: String(count('Approved')), icon: 'auditLogs', tone: 'success' },
+          { label: 'With Accounts (L1 + L2)', value: String(count('Accounts Level 1') + count('Accounts Level 2')), icon: 'payments', tone: 'brand' },
+          { label: 'Waiting for payment', value: String(count('Payment')), icon: 'auditLogs', tone: 'success' },
         ]}
       />
       <DataTable

@@ -300,11 +300,15 @@ export function evaluateClaim(claim, { grade, travelRequests = [] } = {}) {
 
 // The claim route (same as expense_build_steps in the database): Reporting
 // Manager, then HR (the HR Head when the claim is against policy), then
-// Accounts. The Accounts approval is the last one.
+// Accounts Level 1 (check), Accounts Level 2 (approve), and Accounts Level 1
+// again to make the payment and mark it done.
 export function buildRoute(result) {
   const against = result === 'Variance' || result === 'Exception';
-  return ['Reporting Manager', against ? 'HR Head' : 'HR', 'Accounts'];
+  return ['Reporting Manager', against ? 'HR Head' : 'HR', 'Accounts Level 1', 'Accounts Level 2', 'Payment (Accounts Level 1)'];
 }
+
+// Payment modes Accounts Level 1 can choose (same list as expense_pay).
+export const PAYMENT_MODES = ['NEFT', 'RTGS', 'IMPS', 'Cheque', 'Cash', 'With salary'];
 
 export const ADVANCE_ROUTE = ['Reporting Manager', 'Finance Controller (in-depth check)', 'AGM Accounts', 'Finance Controller (issue)'];
 export function travelRoute(needs) {

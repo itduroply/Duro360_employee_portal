@@ -5,9 +5,10 @@ import Alert from '../../components/common/Alert.jsx';
 import Button from '../../components/common/Button.jsx';
 import Modal from '../../components/common/Modal.jsx';
 import { expenseApi } from '../../api/expenseApi.js';
-import { evaluateClaim, money, TYPES_BY_CARD, lineAmount, dailyAllowance } from '../../utils/expensePolicy.js';
+import Select from '../../components/common/Select.jsx';
+import { evaluateClaim, money, TYPES_BY_CARD, lineAmount, dailyAllowance, PAYMENT_MODES, todayIso } from '../../utils/expensePolicy.js';
 import { TABLE_WRAPPER, TABLE, TABLE_HEAD, TH, TABLE_ROW, TD, TD_PRIMARY } from '../../components/common/tableStyles.js';
-import { ApprovalTimeline, Fact, IssueList, ResultPill, SectionTitle, Skeleton, TextArea, fmtDate, useLoad } from './expenseUi.jsx';
+import { ApprovalTimeline, Fact, Field, Input, IssueList, ResultPill, SectionTitle, Skeleton, TextArea, fmtDate, fmtDateTime, useLoad } from './expenseUi.jsx';
 import { ClaimBody, CARD_LABEL } from './MyClaimsPage.jsx';
 
 // Checklists from BRD rule R-42 (claims) and section 6.11 (advances).
@@ -34,13 +35,15 @@ const ADVANCE_POINTS = [
 const TABS = [
   { key: 'decide', label: 'To decide' },
   { key: 'pay', label: 'Ready to pay' },
+  { key: 'done', label: 'Done by me' },
 ];
+const ACTION_WORD = { approved: 'Approved', returned: 'Returned', rejected: 'Rejected' };
 const daysSince = (iso) => Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 86400000));
 const KIND_LABEL = { claim: 'Claim', advance: 'Advance', travel: 'Travel request' };
 
 function checklistFor(item) {
   if (item.kind === 'claim' && (item.step_role === 'HR' || item.step_role === 'HR_HEAD')) return { title: 'HR review checklist', points: HR_POINTS, lines: true };
-  if (item.kind === 'claim' && (item.step_role === 'ACCOUNTS' || item.step_role === 'FINANCE')) return { title: 'Accounts check', points: FINANCE_POINTS, lines: true };
+  if (item.kind === 'claim' && ['ACCOUNTS', 'ACCOUNTS_L1', 'FINANCE'].includes(item.step_role)) return { title: 'Accounts Level 1 check', points: FINANCE_POINTS, lines: true };
   if (item.kind === 'advance' && item.step_role === 'FINANCE') return { title: 'In-depth check', points: ADVANCE_POINTS, lines: false };
   return null;
 }
@@ -66,6 +69,9 @@ function ReviewModal({ item, onClose, onDone }) {
   const [comment, setComment] = useState('');
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
+  const [payment, setPayment] = useState({ reference: '', mode: 'NEFT', date: todayIso(), note: '' });
+  const setPay = (k) => (e) => setPayment((p) => ({ ...p, [k]: e.target.value }));
+  const payReady = item.kind !== 'claim' || (payment.reference.trim() && payment.mode && payment.date);
 
   const checklist = checklistFor(item);
   const record = data?.record;
@@ -87,7 +93,8 @@ function ReviewModal({ item, onClose, onDone }) {
     }
   };
   const decide = (action) => run(action, () => expenseApi.decide(item.kind, item.id, action, comment, { points, lines: lineTicks.filter(Boolean).length }));
-  const pay = () => run('pay', () => expenseApi.pay(item.kind, item.id));
+  const pay = () => run('pay', () => expenseApi.pay(item.kind, item.id, item.kind === 'claim' ? { ...payment, reference: payment.reference.trim() } : {}));
+  const l1Step = record?.steps?.find((s) => s.role === 'ACCOUNTS_L1' && s.kind === 'approve' && s.state === 'approved');
   const needsComment = !comment.trim();
 
   return (
@@ -114,7 +121,7 @@ function ReviewModal({ item, onClose, onDone }) {
             {record.kind === 'claim' && (
               <>
                 {issues.length > 0 && <div><SectionTitle>Policy flags</SectionTitle><IssueList issues={issues.filter((i) => i.level !== 'block')} /></div>}
-                <ClaimBody claim={record} history={record.history} />
+                <ClaimBody claim={record} />
               </>
             )}
             {record.kind === 'advance' && (
@@ -149,13 +156,46 @@ function ReviewModal({ item, onClose, onDone }) {
               <p className="text-theme-xs text-gray-500">{item.step_label}</p>
             </div>
 
-            {item.todo === 'pay' ? (
+            {item.todo === 'pay' && item.kind === 'claim' ? (
               <>
-                <p className="text-theme-sm text-gray-600">The system takes off the ticket and hotel the company paid, and applies the employee&rsquo;s advance balance. It gives the payment reference.</p>
-                <Button isLoading={busy === 'pay'} disabled={Boolean(busy)} onClick={pay}>{item.kind === 'advance' ? 'Issue advance' : 'Release payment'}</Button>
+                <div className="rounded-2xl bg-gray-50 p-4 text-theme-sm">
+                  <div className="flex justify-between"><span className="text-gray-500">Claim total</span><span className="tabular-nums">{money(record.total)}</span></div>
+                  {record.ticketPaid + record.hotelPaid > 0 && <div className="mt-1 flex justify-between"><span className="text-gray-500">Paid by the company</span><span className="tabular-nums">− {money(record.ticketPaid + record.hotelPaid)}</span></div>}
+                  <div className="mt-2 flex justify-between border-t border-gray-200 pt-2 font-semibold"><span>To pay</span><span className="tabular-nums text-brand-600">{money(record.total - record.ticketPaid - record.hotelPaid)}</span></div>
+                  <p className="mt-2 text-theme-xs text-gray-500">Any open advance of the employee is adjusted when you mark the payment done.</p>
+                </div>
+                <Field label="Payment reference (UTR / cheque no.)">
+                  <Input value={payment.reference} onChange={setPay('reference')} placeholder="e.g. UTIB0000123456" maxLength={40} />
+                </Field>
+                <div className="grid grid-cols-2 gap-3">
+                  <Field label="Mode">
+                    <Select value={payment.mode} onChange={setPay('mode')}>{PAYMENT_MODES.map((m) => <option key={m} value={m}>{m}</option>)}</Select>
+                  </Field>
+                  <Field label="Paid on">
+                    <Input type="date" value={payment.date} max={todayIso()} onChange={setPay('date')} />
+                  </Field>
+                </div>
+                <Field label="Note (optional)">
+                  <TextArea rows={2} value={payment.note} onChange={setPay('note')} placeholder="Bank, batch or any remark" />
+                </Field>
+                <Button isLoading={busy === 'pay'} disabled={Boolean(busy) || !payReady} onClick={pay}>Payment done</Button>
+                <p className="text-theme-xs text-gray-500">This closes the claim as Paid and tells the employee.</p>
+              </>
+            ) : item.todo === 'pay' ? (
+              <>
+                <p className="text-theme-sm text-gray-600">Issue the approved advance to the employee.</p>
+                <Button isLoading={busy === 'pay'} disabled={Boolean(busy)} onClick={pay}>Issue advance</Button>
               </>
             ) : (
               <>
+                {item.step_role === 'ACCOUNTS_L2' && l1Step && (
+                  <div className="rounded-2xl border border-success-200 bg-success-50/60 p-4 text-theme-sm text-gray-700">
+                    <p className="font-semibold text-gray-800">Checked by Accounts Level 1</p>
+                    <p className="mt-0.5 text-theme-xs text-gray-500">{l1Step.by} · {fmtDateTime(l1Step.at)}</p>
+                    {l1Step.comment && <p className="mt-2">&ldquo;{l1Step.comment}&rdquo;</p>}
+                    <p className="mt-2 text-theme-xs text-gray-500">Your step is approval. After you approve, Accounts Level 1 makes the payment.</p>
+                  </div>
+                )}
                 {checklist && (
                   <div className="flex flex-col gap-2">
                     <SectionTitle>{checklist.title}</SectionTitle>
@@ -179,7 +219,7 @@ function ReviewModal({ item, onClose, onDone }) {
                 </div>
                 <div className="flex flex-col gap-2">
                   <Button isLoading={busy === 'approve'} disabled={Boolean(busy) || !ready} onClick={() => decide('approve')}>
-                    {item.kind === 'claim' && item.step_role === 'ACCOUNTS' ? 'Approve (final)' : 'Approve'}
+                    {item.kind === 'claim' && item.step_role === 'ACCOUNTS_L2' ? 'Approve for payment' : 'Approve'}
                   </Button>
                   {!ready && <p className="text-theme-xs text-gray-500">Tick every point{checklist?.lines ? ' and every line' : ''} to approve.</p>}
                   <div className="grid grid-cols-2 gap-2">
@@ -196,22 +236,54 @@ function ReviewModal({ item, onClose, onDone }) {
   );
 }
 
+// What I have already acted on: the claim, my step, what I did and when.
+function DoneList({ rows, loading, error }) {
+  if (loading) return <Skeleton />;
+  if (error) return <div className="px-5 pb-5"><Alert variant="error">{error}</Alert></div>;
+  if (!rows.length) return <div className="border-t border-gray-100"><EmptyState icon="auditLogs" title="Nothing yet" hint="Claims you approve, return, reject or pay show here." /></div>;
+  return (
+    <div className="custom-scrollbar overflow-x-auto border-t border-gray-100">
+      <table className={TABLE}>
+        <thead className={TABLE_HEAD}>
+          <tr><th className={TH}>Claim</th><th className={TH}>Employee</th><th className={TH}>Your step</th><th className={TH}>You</th><th className={`${TH} text-right`}>Amount</th><th className={TH}>Now</th></tr>
+        </thead>
+        <tbody>
+          {rows.map(({ step, claim }) => (
+            <tr key={step.id} className={TABLE_ROW}>
+              <td className={`${TD} ${TD_PRIMARY} whitespace-nowrap text-brand-600`}>{claim.number}</td>
+              <td className={TD}>{claim.employeeName}<span className="block text-theme-xs text-gray-400">{claim.employeeCode}</span></td>
+              <td className={`${TD} whitespace-nowrap`}>{step.label}</td>
+              <td className={`${TD} whitespace-nowrap`}>{step.kind === 'payment' ? 'Payment done' : ACTION_WORD[step.state] ?? step.state}<span className="block text-theme-xs text-gray-400">{fmtDateTime(step.at)}</span></td>
+              <td className={`${TD} whitespace-nowrap text-right font-semibold tabular-nums text-gray-800`}>{money(claim.total)}</td>
+              <td className={TD}><StatusChip status={claim.status} /></td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
 export default function ApprovalsPage() {
   const fetchInbox = useCallback(() => expenseApi.inbox(), []);
   const { data, loading, error, reload } = useLoad(fetchInbox);
   const [tab, setTab] = useState('decide');
+  const fetchDone = useCallback(async () => expenseApi.doneByMe((await expenseApi.getProfile()).employeeCode), []);
+  const doneLoad = useLoad(fetchDone, tab === 'done');
+  const doneRows = doneLoad.data ?? [];
   const [open, setOpen] = useState(null);
   const [notice, setNotice] = useState('');
   const items = data ?? [];
   const shown = items.filter((i) => i.todo === tab);
-  const count = (k) => items.filter((i) => i.todo === k).length;
+  const count = (k) => (k === 'done' ? (doneLoad.data ? doneRows.length : '') : items.filter((i) => i.todo === k).length);
   const flagged = items.filter((i) => i.todo === 'decide' && (i.result === 'Exception' || i.result === 'Variance' || i.late)).length;
   const oldest = items.length ? Math.max(...items.map((i) => daysSince(i.since))) : 0;
 
   const done = async (action) => {
     setOpen(null);
-    setNotice({ approve: 'Approved. It moves to the next step.', return: 'Returned to the employee.', reject: 'Rejected. The employee is told why.', pay: 'Done. The employee is told.' }[action] || 'Done.');
+    setNotice({ approve: 'Approved. It moves to the next step.', return: 'Returned to the employee.', reject: 'Rejected. The employee is told why.', pay: 'Payment done. The claim is closed and the employee is told.' }[action] || 'Done.');
     await reload();
+    if (doneLoad.data) doneLoad.reload();
   };
 
   return (
@@ -235,7 +307,7 @@ export default function ApprovalsPage() {
             </button>
           ))}
         </div>
-        {loading ? <Skeleton /> : (<>
+        {tab === 'done' ? <DoneList rows={doneRows} loading={doneLoad.loading} error={doneLoad.error} /> : loading ? <Skeleton /> : (<>
           <ul className="divide-y divide-gray-100 border-t border-gray-100 md:hidden">
             {shown.length === 0 && <li><EmptyState icon="auditLogs" title={tab === 'decide' ? 'Nothing is waiting for you' : 'Nothing is ready to pay'} hint="New items appear here as they reach your step." /></li>}
             {shown.map((i) => (

@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
 import axiosClient from '../api/axiosClient';
 import ConsoleLayout from './ConsoleLayout.jsx';
-import { complaintRights, getSidebarForRole, visitingCardRights, withComplaintPages, withExpenseAdminPages, withVisitingCardPages } from '../components/Sidebar/sidebarConfig.js';
+import { complaintRights, getSidebarForRole, visitingCardRights, withComplaintPages, withExpensePages, withVisitingCardPages } from '../components/Sidebar/sidebarConfig.js';
 import useComplaintAccess from '../pages/Complaints/useComplaintAccess.js';
 import useVisitingCardAccess from '../pages/VisitingCard/useVisitingCardAccess.js';
+import useExpenseAccess from '../pages/Expense/useExpenseAccess.js';
 
 /**
  * Super Admin Console -- always gets the full sidebar (every Admin Console
@@ -14,6 +15,7 @@ export default function SuperAdminLayout() {
   const [simulatorEnabled, setSimulatorEnabled] = useState(true);
   const { access: complaintAccess, refresh: refreshComplaintAccess } = useComplaintAccess();
   const { access: vcAccess, refresh: refreshVcAccess } = useVisitingCardAccess();
+  const { access: expenseAccess } = useExpenseAccess();
 
   useEffect(() => {
     let cancelled = false;
@@ -32,14 +34,14 @@ export default function SuperAdminLayout() {
 
   const rights = complaintRights({ isSuperAdmin: true, access: complaintAccess });
   const vcRights = visitingCardRights({ isSuperAdmin: true, access: vcAccess });
-  const navItems = withExpenseAdminPages(withVisitingCardPages(withComplaintPages(getSidebarForRole('SUPERADMIN', { simulatorEnabled }), rights), vcRights));
+  const navItems = withExpensePages(withVisitingCardPages(withComplaintPages(getSidebarForRole('SUPERADMIN', { simulatorEnabled }), rights), vcRights), { isSuperAdmin: true, reviewer: true });
 
   return (
     <ConsoleLayout
       consoleLabel="SUPER ADMIN CONSOLE"
       basePath="/superadmin"
       navItems={navItems}
-      outletContext={{ simulatorEnabled, complaintAccess, complaintRights: rights, refreshComplaintAccess, vcAccess, vcRights, refreshVcAccess }}
+      outletContext={{ expenseAccess, simulatorEnabled, complaintAccess, complaintRights: rights, refreshComplaintAccess, vcAccess, vcRights, refreshVcAccess }}
     />
   );
 }

@@ -138,14 +138,26 @@ export function visitingCardRights({ isSuperAdmin = false, access = null, canFil
   };
 }
 
-// Expense pages only the Super Admin sees: who is in the HR, HR Head and
-// Accounts teams, and every claim with the step it is waiting at.
-export const EXPENSE_ADMIN_PAGES = [
-  { key: 'expenseAllClaims', label: 'All Claims', path: 'expense/all-claims', implemented: true },
-  { key: 'expenseTeams', label: 'Approval Teams', path: 'expense/teams', implemented: true },
+// The Expense submenu. `need` says who sees each page: `all` for every person
+// with Expense, `review` for HR, HR Head and Accounts (and the Super Admin),
+// `admin` for the Super Admin only. withExpensePages() picks the pages for one person.
+export const EXPENSE_PAGES = [
+  { key: 'expenseNew', label: 'New Claim', path: 'expense/new', implemented: true, need: 'all' },
+  { key: 'expenseClaims', label: 'My Claims', path: 'expense/claims', implemented: true, need: 'all' },
+  { key: 'expenseAdvances', label: 'Advances', path: 'expense/advances', implemented: true, need: 'all' },
+  { key: 'expenseTravel', label: 'Travel Requests', path: 'expense/travel', implemented: true, need: 'all' },
+  { key: 'expenseApprovals', label: 'Approvals', path: 'expense/approvals', implemented: true, need: 'all' },
+  { key: 'expenseDesk', label: 'Review Desk', path: 'expense/desk', implemented: true, need: 'review' },
+  { key: 'expenseAllClaims', label: 'All Claims', path: 'expense/all-claims', implemented: true, need: 'admin' },
+  { key: 'expenseTeams', label: 'Approval Teams', path: 'expense/teams', implemented: true, need: 'admin' },
 ];
-export function withExpenseAdminPages(navItems) {
-  return navItems.map((item) => (item.key === 'expense' ? { ...item, children: [...(item.children ?? []), ...EXPENSE_ADMIN_PAGES] } : item));
+
+// rights: { isSuperAdmin, reviewer } from useExpenseAccess().
+export function withExpensePages(navItems, { isSuperAdmin = false, reviewer = false } = {}) {
+  const children = EXPENSE_PAGES.filter((page) =>
+    page.need === 'all' ? true : page.need === 'review' ? isSuperAdmin || reviewer : isSuperAdmin
+  );
+  return navItems.map((item) => (item.key === 'expense' ? { ...item, children } : item));
 }
 
 // Gives the Visiting Card item its submenu, with the waiting counts on the approval pages.

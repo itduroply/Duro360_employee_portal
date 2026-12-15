@@ -131,7 +131,7 @@ const STEP_ICON = {
 // A step after the current one shows as "waiting"; the current step is "pending".
 export function ApprovalTimeline({ steps = [], stage = 0, status }) {
   if (!steps.length) return null;
-  const closed = ['Passed', 'Paid', 'Approved', 'Issued', 'Rejected'].includes(status);
+  const closed = ['Paid', 'Approved', 'Issued', 'Rejected'].includes(status);
   return (
     <ol className="relative flex flex-col">
       {steps.map((s, i) => {
@@ -161,6 +161,42 @@ export function ApprovalTimeline({ steps = [], stage = 0, status }) {
   );
 }
 
+// Horizontal route shown at the top of a claim: one circle per step, joined by a line.
+// Same states as ApprovalTimeline; scrolls sideways on a narrow screen.
+export function ApprovalStepper({ steps = [], stage = 0, status }) {
+  if (!steps.length) return null;
+  const closed = ['Paid', 'Approved', 'Issued', 'Rejected'].includes(status);
+  return (
+    <div className="custom-scrollbar overflow-x-auto rounded-2xl border border-gray-200 bg-white px-4 py-4">
+      <ol className="flex min-w-[560px]">
+        {steps.map((s, i) => {
+          const key = s.state === 'pending' && (i > stage || closed) ? 'waiting' : s.state;
+          const st = STEP_STYLE[key];
+          const first = i === 0;
+          const last = i === steps.length - 1;
+          const prevDone = !first && steps[i - 1].state === 'approved';
+          return (
+            <li key={s.id ?? i} className="relative flex flex-1 flex-col items-center px-1 text-center">
+              {!first && <span className={`absolute right-1/2 top-3.5 h-0.5 w-full ${prevDone ? 'bg-success-300' : 'bg-gray-200'}`} aria-hidden="true" />}
+              <span className={`relative z-10 flex h-7 w-7 items-center justify-center rounded-full text-theme-xs font-semibold ring-4 ${st.dot}`}>
+                {STEP_ICON[key] ? (
+                  <svg viewBox="0 0 24 24" className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{STEP_ICON[key]}</svg>
+                ) : i + 1}
+              </span>
+              <p className={`mt-2 text-theme-xs font-semibold leading-tight ${st.text}`}>{s.label}</p>
+              {key === 'pending' && <span className="mt-1 rounded-full bg-brand-50 px-2 py-0.5 text-[11px] font-medium text-brand-600">Waiting now</span>}
+              {key === 'returned' && <span className="mt-1 rounded-full bg-warning-50 px-2 py-0.5 text-[11px] font-medium text-warning-700">Returned</span>}
+              {key === 'rejected' && <span className="mt-1 rounded-full bg-error-50 px-2 py-0.5 text-[11px] font-medium text-error-600">Rejected</span>}
+              {s.by && key !== 'waiting' && <p className="mt-1 text-[11px] leading-tight text-gray-500">{s.by}{s.at ? <span className="block text-gray-400">{fmtDateTime(s.at)}</span> : null}</p>}
+              {s.comment && <p className="mt-1 line-clamp-2 max-w-[150px] text-[11px] italic leading-tight text-gray-500" title={s.comment}>&ldquo;{s.comment}&rdquo;</p>}
+            </li>
+          );
+        })}
+      </ol>
+    </div>
+  );
+}
+
 // Small label + value pair used in detail views.
 export function Fact({ label, children, className = '' }) {
   return (
@@ -173,4 +209,20 @@ export function Fact({ label, children, className = '' }) {
 
 export function SectionTitle({ children }) {
   return <p className="mb-3 text-theme-xs font-semibold uppercase tracking-wider text-gray-400">{children}</p>;
+}
+
+
+// Segmented pill switch used on the Expense pages. tabs: [{ key, label, count? }].
+export function Pills({ tabs, value, onChange }) {
+  return (
+    <div className="flex flex-wrap gap-1.5">
+      {tabs.map((t) => (
+        <button key={t.key} type="button" onClick={() => onChange(t.key)}
+          className={`rounded-full px-3.5 py-1.5 text-theme-sm font-medium transition-all ${value === t.key ? 'bg-brand-500 text-white shadow-theme-xs' : 'bg-gray-100 text-gray-600 hover:bg-gray-200'}`}>
+          {t.label}
+          {t.count != null && t.count !== '' && <span className={`ml-1.5 text-theme-xs ${value === t.key ? 'text-white/80' : 'text-gray-400'}`}>{t.count}</span>}
+        </button>
+      ))}
+    </div>
+  );
 }

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import ModulePage, { KpiStrip, StatusChip } from '../../components/ModulePage/ModulePage.jsx';
 import EmptyState from '../../components/ModulePage/EmptyState.jsx';
@@ -8,7 +8,7 @@ import Modal from '../../components/common/Modal.jsx';
 import { expenseApi } from '../../api/expenseApi.js';
 import { money, TYPES_BY_CARD, lineAmount, dailyAllowance } from '../../utils/expensePolicy.js';
 import { TABLE_WRAPPER, TABLE, TABLE_HEAD, TH, TABLE_ROW, TD, TD_PRIMARY } from '../../components/common/tableStyles.js';
-import { ApprovalTimeline, Fact, ResultPill, SectionTitle, Skeleton, fmtDate, fmtDateTime, useLoad } from './expenseUi.jsx';
+import { ApprovalStepper, Fact, ResultPill, SectionTitle, Skeleton, fmtDate, fmtDateTime, useLoad } from './expenseUi.jsx';
 
 export const CARD_LABEL = { outstation: 'Outstation Travel', local: 'Local Conveyance', other: 'Other Expenses' };
 const FILTERS = [
@@ -16,7 +16,7 @@ const FILTERS = [
   { key: 'Draft', label: 'Drafts', match: (c) => c.status === 'Draft' },
   { key: 'Pending', label: 'Pending', match: (c) => c.status === 'Pending' },
   { key: 'Returned', label: 'Returned', match: (c) => c.status === 'Returned' },
-  { key: 'Passed', label: 'Passed / Paid', match: (c) => c.status === 'Passed' || c.status === 'Paid' },
+  { key: 'Passed', label: 'Approved / Paid', match: (c) => c.status === 'Passed' || c.status === 'Paid' },
   { key: 'Rejected', label: 'Rejected', match: (c) => c.status === 'Rejected' },
 ];
 
@@ -30,7 +30,7 @@ function StatusBanner({ claim }) {
       <Alert variant="warning">
         <p className="font-semibold text-gray-800">Returned by {returned.by || returned.label}</p>
         <p className="mt-1">&ldquo;{returned.comment}&rdquo;</p>
-        <p className="mt-1 text-theme-xs text-gray-500">Correct the claim and resubmit it. {['HR', 'HR_HEAD', 'ACCOUNTS', 'FINANCE'].includes(returned.role) ? 'It comes straight back to the same reviewer if the amount does not go up.' : 'It starts again with your Reporting Manager.'}</p>
+        <p className="mt-1 text-theme-xs text-gray-500">Correct the claim and resubmit it. {['HR', 'HR_HEAD', 'ACCOUNTS', 'ACCOUNTS_L1', 'ACCOUNTS_L2', 'FINANCE'].includes(returned.role) ? 'It comes straight back to the same reviewer if the amount does not go up.' : 'It starts again with your Reporting Manager.'}</p>
       </Alert>
     );
   }
@@ -40,24 +40,30 @@ function StatusBanner({ claim }) {
   if (claim.status === 'Pending' && waiting) {
     return <Alert variant="info">Waiting with <span className="font-semibold">{waiting.label}</span>.</Alert>;
   }
-  if (claim.status === 'Passed') return <Alert variant="success">Approved by Accounts. The claim is complete.</Alert>;
+  if (claim.status === 'Passed') return <Alert variant="success">Approved by Accounts. Payment is in process with Accounts Level 1.</Alert>;
   if (claim.status === 'Paid') {
     return (
       <Alert variant="success">
-        <p className="font-semibold text-gray-800">Paid {money(claim.netPayable)} · Ref {claim.paymentRef}</p>
-        <p className="mt-1 text-theme-xs text-gray-600">{fmtDateTime(claim.paidAt)}{claim.advanceApplied > 0 ? ` · Advance adjusted ${money(claim.advanceApplied)}` : ''}</p>
+        <p className="font-semibold text-gray-800">Paid {money(claim.netPayable)}{claim.paymentMode ? ` by ${claim.paymentMode}` : ''} · Ref {claim.paymentRef}</p>
+        <p className="mt-1 text-theme-xs text-gray-600">{claim.paymentDate ? fmtDate(claim.paymentDate) : fmtDateTime(claim.paidAt)}{claim.advanceApplied > 0 ? ` · Advance adjusted ${money(claim.advanceApplied)}` : ''}</p>
       </Alert>
     );
   }
   return null;
 }
 
-export function ClaimBody({ claim, history = [] }) {
+export function ClaimBody({ claim }) {
   const grade = claim.grade;
   const types = TYPES_BY_CARD[claim.card] ?? [];
   const da = dailyAllowance(claim, grade);
   return (
     <div className="flex flex-col gap-6">
+      {claim.steps?.length > 0 && (
+        <div>
+          <SectionTitle>Approval route</SectionTitle>
+          <ApprovalStepper steps={claim.steps} stage={claim.stage} status={claim.status} />
+        </div>
+      )}
       <div className="grid gap-4 rounded-2xl bg-gray-50 p-4 sm:grid-cols-3">
         <Fact label="Claim type">{CARD_LABEL[claim.card]}</Fact>
         {claim.employeeName && <Fact label="Employee">{claim.employeeName} · {grade}</Fact>}
@@ -101,20 +107,6 @@ export function ClaimBody({ claim, history = [] }) {
       </div>
 
       {claim.late && <Alert variant="warning">Submitted after the 72-hour window. Flagged Late.</Alert>}
-      {claim.steps?.length > 0 && (
-        <div>
-          <SectionTitle>Approval route</SectionTitle>
-          <ApprovalTimeline steps={claim.steps} stage={claim.stage} status={claim.status} />
-        </div>
-      )}
-      {history.length > 0 && (
-        <div>
-          <SectionTitle>History</SectionTitle>
-          <ul className="flex flex-col gap-1.5 text-theme-xs text-gray-500">
-            {history.map((h, i) => <li key={i}><span className="font-medium text-gray-700">{h.action}</span>{h.by ? ` · ${h.by}` : ''} · {fmtDateTime(h.at)}{h.note ? ` · ${h.note}` : ''}</li>)}
-          </ul>
-        </div>
-      )}
     </div>
   );
 }
@@ -127,7 +119,6 @@ export default function MyClaimsPage() {
   const [filter, setFilter] = useState('all');
   const [search, setSearch] = useState('');
   const [openId, setOpenId] = useState(null);
-  const [history, setHistory] = useState([]);
   const [actionError, setActionError] = useState('');
   const [busy, setBusy] = useState(false);
   const notice = location.state?.notice;
@@ -142,11 +133,6 @@ export default function MyClaimsPage() {
   const count = (key) => list.filter(FILTERS.find((f) => f.key === key).match).length;
   const pendingAmount = list.filter((c) => c.status === 'Pending').reduce((s, c) => s + (c.total || 0), 0);
   const paidAmount = list.filter((c) => c.status === 'Paid').reduce((s, c) => s + (c.netPayable || 0), 0);
-
-  useEffect(() => {
-    setHistory([]);
-    if (open && open.status !== 'Draft') expenseApi.history('claim', open.id).then(setHistory).catch(() => {});
-  }, [openId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const removeDraft = async (id) => {
     setBusy(true);
@@ -255,7 +241,7 @@ export default function MyClaimsPage() {
           <div className="flex flex-col gap-5">
             <div className="flex items-center gap-2"><StatusChip status={open.status} />{open.result && <ResultPill result={open.result} />}{open.cycle > 1 && <span className="text-theme-xs text-gray-500">Cycle {open.cycle}</span>}</div>
             <StatusBanner claim={open} />
-            <ClaimBody claim={open} history={history} />
+            <ClaimBody claim={open} />
           </div>
         )}
       </Modal>
