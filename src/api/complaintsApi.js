@@ -200,7 +200,7 @@ export const complaintsApi = {
   // Uploads every file to <new id>/, then registers the complaint. A new id is
   // made on every attempt, so a retry never collides with files left by a
   // failed one. Returns the complaint number.
-  async file({ invoiceFile, photoFiles, extraFiles, certificateFile, termiteFiles, videoFile, branchRemarks, factoryResponse, ...complaint }) {
+  async file({ invoiceFile, photoFiles, extraFiles, certificateFile, termiteFiles, videoFile, branchRemarks, factoryResponse, termiteChecks, ...complaint }) {
     const id = crypto.randomUUID();
     const invoicePath = `${id}/invoice.${extension(invoiceFile)}`;
     const photoPaths = photoFiles.map((f, i) => `${id}/photo-${i + 1}.${extension(f)}`);
@@ -247,7 +247,17 @@ export const complaintsApi = {
         branchRemarksError ||= err.message || 'Factory response could not be saved.';
       }
     }
-    return { complaintNo: data, id, branchRemarksError };
+    // Termite answers, only when Termite is a nature of complaint. Like the branch remarks, a
+    // failure here is reported but does not undo the filed complaint.
+    let termiteChecksError = '';
+    if (termiteChecks) {
+      try {
+        await this.setTermiteChecks(id, termiteChecks, false);
+      } catch (err) {
+        termiteChecksError = err.message || 'Termite answers could not be saved.';
+      }
+    }
+    return { complaintNo: data, id, branchRemarksError, termiteChecksError };
   },
 
   // ── Approvals ───────────────────────────────────────────────
@@ -506,6 +516,20 @@ export const complaintsApi = {
     const { data, error } = await supabase.rpc('complaint_set_factory_response', { p_complaint: id, p_response: response, p_is_edit: isEdit });
     fail(error);
     return data;
+  },
+  // Termite answers (migration 20261215130000_complaint_termite_checks.sql):
+  // { moisture, seepage, other_brands, other_brands_affected }, each 'YES' or 'NO'.
+  async setTermiteChecks(id, checks, isEdit = true) {
+    const { data, error } = await supabase.rpc('complaint_set_termite_checks', { p_complaint: id, p_checks: checks ?? {}, p_is_edit: isEdit });
+    fail(error);
+    return data;
+  },
+  // The saved termite answers of one complaint, or null. Read on its own so the complaint
+  // still opens if the column is not there yet.
+  async termiteChecks(id) {
+    const { data, error } = await supabase.from('complaints').select('termite_checks').eq('id', id).maybeSingle();
+    fail(error);
+    return data?.termite_checks ?? null;
   },
   // TEMPORARY test routing (migration 20261203160000_complaint_test_route.sql).
   async testRoute() {

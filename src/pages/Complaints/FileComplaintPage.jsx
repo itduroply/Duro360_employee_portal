@@ -13,7 +13,7 @@ import { addDays, formatDate } from '../../utils/format.js';
 import ComplaintGate, { useComplaintRights } from './ComplaintGate.jsx';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { downloadComplaint } from './printComplaint.js';
-import DealerAddresses, { addressesForPrint } from './DealerAddresses.jsx';
+import { addressGroups, addressesForPrint } from './DealerAddresses.jsx';
 import LeadPicker from './LeadPicker.jsx';
 import { useComplaintNatures } from './useComplaintNatures.js';
 import { DecisionForm, canDecide, describeEdit } from './ComplaintApprovalsPanel.jsx';
@@ -118,13 +118,13 @@ const ORIGINS = [
   {
     value: 'DEALER',
     title: 'Dealer',
-    hint: 'Pre-sale — defect found at the dealer’s warehouse or shop, before resale.',
+    option: 'Dealer (pre-sale)',
     icon: <path d="M4 20V6l8-3 8 3v14M9 20v-5h6v5M8 9h.01M12 9h.01M16 9h.01M8 12h.01M12 12h.01M16 12h.01" />,
   },
   {
     value: 'END_CUSTOMER',
     title: 'End-Customer',
-    hint: 'Post-sale — issue found after installation or use at the customer’s site.',
+    option: 'End customer (post-sale)',
     icon: (
       <>
         <circle cx="9" cy="8" r="3.2" />
@@ -134,6 +134,39 @@ const ORIGINS = [
     ),
   },
 ];
+
+const UPLOAD_ICONS = {
+  invoice: (
+    <>
+      <path d="M6 3h8l4 4v14H6z" />
+      <path d="M14 3v4h4M9 12h6M9 16h6" />
+    </>
+  ),
+  photo: (
+    <>
+      <path d="M4 8h3l2-3h6l2 3h3v11H4z" />
+      <circle cx="12" cy="13" r="3.5" />
+    </>
+  ),
+  certificate: (
+    <>
+      <circle cx="12" cy="9" r="5" />
+      <path d="M9 13.5L8 21l4-2 4 2-1-7.5" />
+    </>
+  ),
+  termite: (
+    <>
+      <ellipse cx="12" cy="13" rx="4" ry="6" />
+      <path d="M12 7V4M8 10L4 8M16 10l4-2M8 14H4M16 14h4M8 18l-3 2M16 18l3 2" />
+    </>
+  ),
+  video: (
+    <>
+      <rect x="3" y="6" width="13" height="12" rx="2" />
+      <path d="M16 10l5-3v10l-5-3" />
+    </>
+  ),
+};
 
 const SECTION_ICONS = {
   parties: (
@@ -163,28 +196,210 @@ function Svg({ children, className = 'h-4 w-4' }) {
 
 const CHECK = <path d="M5 12.5l4.5 4.5L19 7.5" />;
 
-// One step of the form, as its own card. The badge turns green once the
-// step's required fields are filled.
-function Section({ id, step, icon, title, hint, done, children }) {
+const CALENDAR_ICON = (
+  <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <rect x="3.5" y="5" width="17" height="15.5" rx="2" />
+    <path d="M3.5 9.5h17M8 3v4M16 3v4" />
+  </svg>
+);
+// Columns of the Documents row on a wide screen: one per upload tile, so every tile stays in one row.
+// Asked when Termite is a nature of complaint. Saved in complaints.termite_checks (YES / NO each).
+const TERMITE_QUESTIONS = [
+  ['moisture', 'Is there any visible moisture or dampness on the affected plywood?'],
+  ['seepage', 'Is there any water seepage or leakage at or around the installation site?'],
+  ['other_brands', 'Are products of other brands used along with Duroply products?'],
+];
+const NO_TERMITE_CHECKS = { moisture: '', seepage: '', other_brands: '', other_brands_affected: '' };
+
+// A Yes / No pair of radio buttons. Value is 'YES', 'NO' or ''.
+function YesNo({ id, value, onChange, disabled = false, invalid = false }) {
   return (
-    <section id={id} className="scroll-mt-28 overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-theme-sm">
-      <header className="flex items-center gap-3 border-b border-gray-100 bg-gray-50/60 px-4 py-3 sm:px-5">
-        <span
-          className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg transition-colors ${
-            done ? 'bg-success-500 text-white' : 'bg-brand-50 text-brand-500'
+    <div role="radiogroup" aria-labelledby={id} className="flex shrink-0 items-center gap-5">
+      {[
+        ['YES', 'Yes'],
+        ['NO', 'No'],
+      ].map(([v, text]) => (
+        <label
+          key={v}
+          className={`inline-flex items-center gap-2 text-theme-sm font-medium ${disabled ? 'cursor-not-allowed opacity-60' : 'cursor-pointer'} ${
+            value === v ? 'text-gray-800' : 'text-gray-600'
           }`}
         >
-          <Svg className="h-4 w-4">{done ? CHECK : icon}</Svg>
-        </span>
-        <div className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-3">
-          <h3 className="text-theme-sm font-semibold text-gray-800">
-            <span className="mr-1.5 text-gray-400">{step}</span>
-            {title}
-          </h3>
-          {hint && <p className="hidden text-theme-xs text-gray-500 sm:block">{hint}</p>}
+          <input
+            type="radio"
+            name={`${id}-radio`}
+            value={v}
+            checked={value === v}
+            disabled={disabled}
+            onChange={() => onChange(v)}
+            className={`h-4 w-4 cursor-pointer accent-brand-500 disabled:cursor-not-allowed ${invalid ? 'outline outline-1 outline-offset-1 outline-error-400 rounded-full' : ''}`}
+          />
+          {text}
+        </label>
+      ))}
+    </div>
+  );
+}
+
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const DOC_GRID = { 3: 'lg:grid-cols-3', 4: 'lg:grid-cols-4', 5: 'lg:grid-cols-5' };
+// Smaller fields for the complaint form (36px tall instead of 44px), and the look of a read-only box.
+const FIELD_SM = '!h-9 !px-3 !py-1.5 !text-theme-sm';
+const FIELD_READONLY = '!bg-gray-50 !text-gray-600 cursor-default';
+
+// A month-and-year picker in one field. Clicking it opens a small calendar: the year with
+// arrows, and the twelve months. A dot marks a month that has invoices. Value is 'YYYY-MM' or ''.
+function MonthPicker({ id, label, value, onChange, min = '', max = '', marked, disabled = false }) {
+  const [open, setOpen] = useState(false);
+  const [year, setYear] = useState(() => Number((value || max || todayIso()).slice(0, 4)));
+  const boxRef = useRef(null);
+
+  useEffect(() => {
+    if (!open) return undefined;
+    const close = (e) => {
+      if (boxRef.current && !boxRef.current.contains(e.target)) setOpen(false);
+    };
+    const onKey = (e) => e.key === 'Escape' && setOpen(false);
+    document.addEventListener('mousedown', close);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', close);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [open]);
+
+  const shown = value ? `${MONTHS[Number(value.slice(5, 7)) - 1]} ${value.slice(0, 4)}` : '';
+  const minYear = min ? Number(min.slice(0, 4)) : null;
+  const maxYear = max ? Number(max.slice(0, 4)) : null;
+
+  return (
+    <div ref={boxRef} className="relative">
+      <label htmlFor={id} className={LABEL}>
+        {label}
+      </label>
+      <button
+        type="button"
+        id={id}
+        disabled={disabled}
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        onClick={() => {
+          setYear(Number((value || max || todayIso()).slice(0, 4)));
+          setOpen((o) => !o);
+        }}
+        className={`${INPUT} ${INPUT_OK} ${FIELD_SM} flex items-center gap-2 text-left disabled:cursor-not-allowed disabled:bg-gray-50 disabled:text-gray-400`}
+      >
+        <span className="shrink-0 text-gray-400">{CALENDAR_ICON}</span>
+        <span className={`min-w-0 flex-1 truncate ${shown ? 'text-gray-800' : 'text-gray-400'}`}>{shown || 'Month, year'}</span>
+        {value && !disabled && (
+          <span
+            role="button"
+            tabIndex={0}
+            aria-label={`Clear ${label}`}
+            onClick={(e) => {
+              e.stopPropagation();
+              onChange('');
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.stopPropagation();
+                onChange('');
+              }
+            }}
+            className="shrink-0 rounded p-0.5 text-gray-400 hover:bg-gray-100 hover:text-gray-600"
+          >
+            <span className="block h-3.5 w-3.5 [&_svg]:h-3.5 [&_svg]:w-3.5">
+              <CloseIcon />
+            </span>
+          </span>
+        )}
+      </button>
+
+      {open && (
+        <div role="dialog" aria-label={`${label}: pick a month`} className="absolute left-0 top-full z-30 mt-1.5 w-64 rounded-xl border border-gray-200 bg-white p-3 shadow-theme-lg">
+          <div className="mb-2.5 flex items-center justify-between">
+            <button
+              type="button"
+              aria-label="Previous year"
+              disabled={minYear != null && year <= minYear}
+              onClick={() => setYear((y) => y - 1)}
+              className="flex h-7 w-7 items-center justify-center rounded-lg text-gray-500 hover:bg-gray-100 disabled:opacity-30"
+            >
+              <Svg className="h-4 w-4"><path d="M15 6l-6 6 6 6" /></Svg>
+            </button>
+            <span className="text-theme-sm font-semibold text-gray-800">{year}</span>
+            <button
+              type="button"
+              aria-label="Next year"
+              disabled={maxYear != null && year >= maxYear}
+              onClick={() => setYear((y) => y + 1)}
+              className="flex h-7 w-7 items-center justify-center rounded-lg text-gray-500 hover:bg-gray-100 disabled:opacity-30"
+            >
+              <Svg className="h-4 w-4"><path d="M9 6l6 6-6 6" /></Svg>
+            </button>
+          </div>
+          <div className="grid grid-cols-3 gap-1.5">
+            {MONTHS.map((m, n) => {
+              const key = `${year}-${String(n + 1).padStart(2, '0')}`;
+              const picked = key === value;
+              const off = (min && key < min) || (max && key > max);
+              const has = marked?.has(key);
+              return (
+                <button
+                  key={m}
+                  type="button"
+                  disabled={off}
+                  onClick={() => {
+                    onChange(key);
+                    setOpen(false);
+                  }}
+                  className={`relative h-9 rounded-lg text-theme-sm font-medium transition-colors disabled:cursor-not-allowed disabled:text-gray-300 ${
+                    picked ? 'bg-brand-500 text-white' : 'text-gray-700 hover:bg-brand-50 hover:text-brand-600'
+                  }`}
+                >
+                  {m}
+                  {has && !picked && !off && <span className="absolute bottom-1 left-1/2 h-1 w-1 -translate-x-1/2 rounded-full bg-brand-500" />}
+                </button>
+              );
+            })}
+          </div>
+          <div className="mt-2.5 flex items-center justify-between border-t border-gray-100 pt-2 text-theme-xs">
+            <span className="flex items-center gap-1.5 text-gray-500">
+              <span className="h-1.5 w-1.5 rounded-full bg-brand-500" /> Has invoices
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                onChange('');
+                setOpen(false);
+              }}
+              className="font-semibold text-gray-500 hover:text-brand-600"
+            >
+              Clear
+            </button>
+          </div>
         </div>
+      )}
+    </div>
+  );
+}
+
+// One part of the form, as its own card with a numbered title. The number turns into a green
+// tick once the part's required fields are filled.
+function FormCard({ n, title, done, children }) {
+  return (
+    <section className="rounded-2xl border border-gray-200 bg-white shadow-theme-sm">
+      <header className="flex items-center gap-3 rounded-t-2xl border-b border-gray-100 px-4 py-3.5 sm:px-6">
+        <span
+          className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-theme-xs font-semibold text-white ${
+            done ? 'bg-success-500' : 'bg-brand-500'
+          }`}
+        >
+          {done ? <Svg className="h-3.5 w-3.5">{CHECK}</Svg> : n}
+        </span>
+        <h3 className="text-base font-semibold text-gray-800">{title}</h3>
       </header>
-      <div className="p-4 sm:p-5">{children}</div>
+      <div className="px-4 py-5 sm:px-6">{children}</div>
     </section>
   );
 }
@@ -219,9 +434,10 @@ function fileSize(bytes) {
   return bytes >= 1048576 ? `${(bytes / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`;
 }
 
-// A dashed drop zone. Shows the chosen files below it, each with a remove
-// button. `multiple` zones keep adding files; single zones replace.
-export function FileDrop({ id, label, title, hint, accept, multiple = false, maxFiles, files, onChange, error, onReject, readOnly = false, urls, maxBytes = MAX_FILE_BYTES }) {
+// One upload, as a compact tile: icon, label and hint, an Upload button, and the chosen files
+// as small chips below. Files can also be dropped on the tile. `multiple` tiles keep adding
+// files; single tiles replace. The size and count checks are the same as before.
+export function FileDrop({ id, label, title, hint, accept, multiple = false, maxFiles, files, onChange, error, onReject, readOnly = false, urls, maxBytes = MAX_FILE_BYTES, icon }) {
   const inputRef = useRef(null);
   const [isOver, setIsOver] = useState(false);
 
@@ -239,40 +455,65 @@ export function FileDrop({ id, label, title, hint, accept, multiple = false, max
     onChange(multiple ? [...files, ...picked] : picked.slice(0, 1));
   }
 
-  return (
-    <div>
-      <p className={LABEL} id={`${id}-label`}>
-        {label}
-      </p>
-      {!readOnly && (
-      <button
-        type="button"
-        id={id}
-        aria-labelledby={`${id}-label`}
-        onClick={() => inputRef.current?.click()}
-        onDragOver={(e) => {
+  const has = files.length > 0;
+  const full = multiple && maxFiles ? files.length >= maxFiles : false;
+  const dropHandlers = readOnly
+    ? {}
+    : {
+        onDragOver: (e) => {
           e.preventDefault();
           setIsOver(true);
-        }}
-        onDragLeave={() => setIsOver(false)}
-        onDrop={(e) => {
+        },
+        onDragLeave: () => setIsOver(false),
+        onDrop: (e) => {
           e.preventDefault();
           setIsOver(false);
           take(e.dataTransfer.files);
-        }}
-        className={`flex w-full items-center gap-3 rounded-xl border-2 border-dashed px-3.5 py-3 text-left transition-colors focus:outline-none focus:ring-3 focus:ring-brand-500/15 ${
-          error ? 'border-error-300 bg-error-50/40' : isOver ? 'border-brand-400 bg-brand-50' : 'border-brand-200 bg-brand-25 hover:border-brand-300 hover:bg-brand-50'
-        }`}
-      >
-        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-white text-brand-500 shadow-theme-xs">
-          <Svg className="h-4 w-4">{SECTION_ICONS.evidence}</Svg>
+        },
+      };
+
+  return (
+    <div
+      {...dropHandlers}
+      className={`flex h-full flex-col rounded-xl border bg-white p-3 transition-colors ${
+        error ? 'border-error-300 bg-error-50/30' : isOver ? 'border-brand-400 bg-brand-25' : has ? 'border-success-200' : 'border-gray-200 hover:border-brand-200'
+      }`}
+    >
+      <div className="flex flex-wrap items-start gap-3">
+        <span className={`relative flex h-10 w-10 shrink-0 items-center justify-center rounded-lg ${has ? 'bg-success-50 text-success-600' : 'bg-brand-50 text-brand-500'}`}>
+          <Svg className="h-5 w-5">{icon || SECTION_ICONS.evidence}</Svg>
+          {has && (
+            <span className="absolute -right-1 -top-1 flex h-4 w-4 items-center justify-center rounded-full bg-success-500 text-white ring-2 ring-white">
+              <Svg className="h-2.5 w-2.5">{CHECK}</Svg>
+            </span>
+          )}
         </span>
-        <span className="min-w-0">
-          <span className="block text-theme-sm font-semibold text-gray-700">{title}</span>
-          <span className="block text-theme-xs text-gray-500">{hint}</span>
-        </span>
-      </button>
-      )}
+        <div className="min-w-[7rem] flex-1">
+          <p id={`${id}-label`} className="text-theme-sm font-semibold text-gray-800">
+            {label}
+          </p>
+          <p className="mt-0.5 text-[11px] leading-4 text-gray-500">
+            {hint}
+            {multiple && maxFiles ? <span className="ml-1 font-semibold text-gray-600">· {files.length}/{maxFiles}</span> : null}
+          </p>
+        </div>
+        {!readOnly && (
+          <button
+            type="button"
+            id={id}
+            aria-labelledby={`${id}-label`}
+            title={title}
+            disabled={full}
+            onClick={() => inputRef.current?.click()}
+            className="ml-auto inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg border border-gray-200 bg-white px-2.5 text-theme-xs font-semibold text-gray-700 shadow-theme-xs transition-colors hover:border-brand-300 hover:text-brand-600 focus:outline-none focus:ring-3 focus:ring-brand-500/15 disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            <Svg className="h-3.5 w-3.5">
+              <path d="M12 16V4M7 9l5-5 5 5M5 20h14" />
+            </Svg>
+            {has && !multiple ? 'Replace' : 'Upload'}
+          </button>
+        )}
+      </div>
       <input
         ref={inputRef}
         type="file"
@@ -285,75 +526,31 @@ export function FileDrop({ id, label, title, hint, accept, multiple = false, max
         }}
       />
       {error && <p className={HINT_ERROR}>{error}</p>}
-      {files.length > 0 && (
-        <ul className="mt-2 flex flex-col gap-1.5">
+      {has && (
+        <ul className="mt-2.5 flex flex-wrap gap-1.5">
           {files.map((f, i) => (
-            <li key={`${f.name}-${i}`} className="flex items-center gap-3 rounded-lg border border-gray-200 bg-white px-3 py-2">
+            <li key={`${f.name}-${i}`} className="inline-flex max-w-full items-center gap-1.5 rounded-md bg-gray-50 py-1 pl-2 pr-1 text-theme-xs ring-1 ring-inset ring-gray-200">
               {readOnly && urls?.[f.path] ? (
-                <a href={urls[f.path]} target="_blank" rel="noopener noreferrer" className="min-w-0 flex-1 truncate text-theme-sm font-medium text-brand-600 hover:underline">{f.name}</a>
+                <a href={urls[f.path]} target="_blank" rel="noopener noreferrer" className="max-w-[11rem] truncate font-medium text-brand-600 hover:underline" title={f.name}>{f.name}</a>
               ) : (
-                <span className="min-w-0 flex-1 truncate text-theme-sm text-gray-700">{f.name}</span>
+                <span className="max-w-[11rem] truncate text-gray-700" title={f.name}>{f.name}</span>
               )}
-              {f.size != null && <span className="shrink-0 text-theme-xs text-gray-400">{fileSize(f.size)}</span>}
+              {f.size != null && <span className="shrink-0 text-gray-400">{fileSize(f.size)}</span>}
               {!readOnly && (
-              <button
-                type="button"
-                onClick={() => onChange(files.filter((_, j) => j !== i))}
-                aria-label={`Remove ${f.name}`}
-                className="rounded-md p-1 text-gray-400 hover:bg-gray-100 hover:text-gray-600"
-              >
-                <span className="block h-4 w-4 [&_svg]:h-4 [&_svg]:w-4">
-                  <CloseIcon />
-                </span>
-              </button>
+                <button
+                  type="button"
+                  onClick={() => onChange(files.filter((_, j) => j !== i))}
+                  aria-label={`Remove ${f.name}`}
+                  className="rounded p-0.5 text-gray-400 hover:bg-gray-200 hover:text-gray-600"
+                >
+                  <span className="block h-3.5 w-3.5 [&_svg]:h-3.5 [&_svg]:w-3.5">
+                    <CloseIcon />
+                  </span>
+                </button>
               )}
             </li>
           ))}
         </ul>
-      )}
-    </div>
-  );
-}
-
-// Dealer / End-Customer, as two large tabs in one track across the full width at
-// the top of the form. Dealer is picked by default; the picked tab gets a red outline.
-function OriginCards({ value, onChange, disabled = false }) {
-  const current = ORIGINS.find((o) => o.value === value);
-  return (
-    <div className="rounded-2xl border border-gray-200 bg-white p-3 shadow-theme-sm">
-      <div className="grid grid-cols-2 gap-1.5 rounded-xl bg-gray-100 p-1.5" role="radiogroup" aria-label="Complaint origin">
-        {ORIGINS.map((o) => {
-          const active = value === o.value;
-          return (
-            <button
-              key={o.value}
-              type="button"
-              role="radio"
-              aria-checked={active}
-              disabled={disabled}
-              onClick={() => onChange(o.value)}
-              className={`flex h-14 items-center justify-center gap-2.5 rounded-lg border-2 text-base font-semibold transition-all duration-200 focus:outline-none focus:ring-3 focus:ring-brand-500/20 disabled:cursor-not-allowed ${
-                active
-                  ? 'border-brand-500 bg-white text-brand-600 shadow-theme-sm'
-                  : 'border-transparent text-gray-500 hover:bg-white/70 hover:text-gray-700 disabled:opacity-50'
-              }`}
-            >
-              <Svg className="h-5 w-5">{o.icon}</Svg>
-              {o.title}
-            </button>
-          );
-        })}
-      </div>
-      {current?.hint && (
-        <p className="mt-3 flex items-center justify-center gap-2 text-center text-theme-sm font-medium text-gray-700 sm:text-base">
-          <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-brand-50 text-brand-500">
-            <Svg className="h-3.5 w-3.5">
-              <circle cx="12" cy="12" r="9" />
-              <path d="M12 11v5M12 8h.01" />
-            </Svg>
-          </span>
-          {current.hint}
-        </p>
       )}
     </div>
   );
@@ -370,46 +567,91 @@ function sizeLabel(l) {
   };
 }
 
-// The chosen dealer: a header with name and code, then a bordered table of
-// details (two rows of four on a wide screen). Mobile and email are links.
-function DealerCard({ id, dealer, sellingBranch }) {
-  const initials = String(dealer.customer_name || dealer.customer_code || '?')
-    .split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join('').toUpperCase();
+// The chosen dealer, in one compact card: name, code, mobile and email on the top line,
+// the six details in one row, then each billing address on one line.
+function DealerCard({ id, dealer, sellingBranch, addresses = [], addressesLoading = false }) {
   const mobile = dealer.mobile_no;
   const email = dealer.email;
-  const cells = [
+  const details = [
     ['Zone', dealer.zone],
     ['Selling Branch', dealer.selling_branch || sellingBranch],
     ['Market', dealer.market_name],
     ['Cluster', dealer.cluster_name],
     ['City', dealer.city],
     ['Salesman', dealer.salesman],
-    ['Dealer Mobile Number', mobile ? <a href={`tel:${mobile}`} className="text-brand-600 hover:underline">{mobile}</a> : 'Not on file', mobile],
-    ['Dealer Email ID', email ? <a href={`mailto:${email}`} className="text-brand-600 hover:underline">{email}</a> : 'Not on file', email],
   ];
+  const { bill } = addressesLoading ? { bill: [] } : addressGroups(addresses);
+  const contact = 'inline-flex min-w-0 items-center gap-1.5 text-theme-sm font-medium text-brand-600 hover:underline';
   return (
     <div id={id} className="overflow-hidden rounded-xl border border-gray-200 bg-white shadow-theme-xs">
-      <div className="flex flex-wrap items-center gap-3 border-b border-brand-100 bg-gradient-to-r from-brand-50 to-white px-4 py-3">
-        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-brand-500 text-theme-sm font-bold text-white">{initials}</span>
-        <div className="min-w-0 flex-1">
-          <p className="text-[11px] font-semibold uppercase tracking-wider text-brand-600">Dealer Information</p>
-          <p className="truncate text-base font-semibold text-gray-800" title={dealer.customer_name}>{dealer.customer_name || '—'}</p>
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-gray-100 bg-gray-50/70 px-4 py-2.5">
+        <div className="flex min-w-0 items-center gap-2.5">
+          <p className="truncate text-theme-sm font-semibold text-gray-800" title={dealer.customer_name}>{dealer.customer_name || '—'}</p>
+          <span className="shrink-0 rounded-md bg-white px-2 py-0.5 font-mono text-theme-xs font-semibold text-gray-600 ring-1 ring-inset ring-gray-200">{dealer.customer_code || '—'}</span>
         </div>
-        <div className="text-right">
-          <p className="text-[11px] font-semibold uppercase tracking-wider text-gray-400">Dealer Code</p>
-          <p className="font-mono text-theme-sm font-semibold text-gray-800">{dealer.customer_code || '—'}</p>
+        <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1 sm:ml-auto">
+          {mobile ? (
+            <a href={`tel:${mobile}`} className={contact}>
+              <Svg className="h-3.5 w-3.5"><path d="M5 4h3l2 5-2.5 1.5a11 11 0 0 0 6 6L15 14l5 2v3a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2" /></Svg>
+              {mobile}
+            </a>
+          ) : (
+            <span className="text-theme-xs text-gray-400">Mobile not on file</span>
+          )}
+          {email ? (
+            <a href={`mailto:${email}`} className={`${contact} truncate`} title={email}>
+              <Svg className="h-3.5 w-3.5 shrink-0"><rect x="3" y="5" width="18" height="14" rx="2" /><path d="M3 7l9 6 9-6" /></Svg>
+              <span className="truncate">{email}</span>
+            </a>
+          ) : (
+            <span className="text-theme-xs text-gray-400">Email not on file</span>
+          )}
         </div>
       </div>
-      <dl className="grid grid-cols-1 gap-px bg-gray-100 sm:grid-cols-2 lg:grid-cols-4">
-        {cells.map(([label, value, raw]) => (
-          <div key={label} className="min-w-0 bg-white px-4 py-2.5">
-            <dt className="text-theme-xs text-gray-500">{label}</dt>
-            <dd className="mt-0.5 break-words text-theme-sm font-semibold text-gray-800" title={typeof value === 'string' ? value : raw || undefined}>
-              {value || '—'}
-            </dd>
+      <dl className="grid grid-cols-2 gap-x-5 gap-y-2.5 px-4 py-3 sm:grid-cols-3 lg:grid-cols-6">
+        {details.map(([label, value]) => (
+          <div key={label} className="min-w-0">
+            <dt className="text-[11px] font-medium uppercase tracking-wide text-gray-400">{label}</dt>
+            <dd className="break-words text-theme-sm font-medium text-gray-800">{value || '—'}</dd>
           </div>
         ))}
       </dl>
+      <div className="flex flex-col gap-3 border-t border-gray-100 px-4 py-3">
+        {addressesLoading ? (
+          <p className="text-theme-xs text-gray-500">Loading address…</p>
+        ) : bill.length === 0 ? (
+          <p className="text-theme-xs text-gray-500">No address on file for this dealer.</p>
+        ) : (
+          bill.map((fields) => {
+            const get = (label) => fields.find(([l]) => l === label)?.[1] || '';
+            const street = [get('Address Name'), get('Building / Door'), get('Street')].filter(Boolean).join(', ');
+            const place = [['City', get('City')], ['State', get('State')], ['PIN', get('PIN Code')]].filter(([, v]) => v);
+            return (
+              <div key={fields.map(([, v]) => v).join('|')} className="flex items-start gap-3">
+                <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-brand-50 text-brand-500">
+                  <Svg className="h-4 w-4">
+                    <path d="M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21z" />
+                    <circle cx="12" cy="9.5" r="2.5" />
+                  </Svg>
+                </span>
+                <div className="min-w-0">
+                  <p className="text-[11px] font-semibold uppercase tracking-wide text-brand-600">Bill To</p>
+                  {street && <p className="break-words text-theme-sm font-semibold text-gray-800">{street}</p>}
+                  {place.length > 0 && (
+                    <p className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-theme-xs text-gray-500">
+                      {place.map(([label, value]) => (
+                        <span key={label}>
+                          {label}: <span className={`font-semibold text-gray-700 ${label === 'PIN' ? 'font-mono' : ''}`}>{value}</span>
+                        </span>
+                      ))}
+                    </p>
+                  )}
+                </div>
+              </div>
+            );
+          })
+        )}
+      </div>
     </div>
   );
 }
@@ -425,33 +667,40 @@ function InfoCard({ label, value }) {
 
 // Product lines of the chosen invoice: one row per item + thickness + size,
 // with the defective quantity and nature of complaint for each line.
-function InvoiceLines({ invoiceNo, lines, isLoading, error, defects, onChange, lineErrors, lockNature = false, title, headerAction }) {
+function InvoiceLines({ invoiceNo, lines, isLoading, error, defects, onChange, lineErrors, lockNature = false, title, headerAction, details = [] }) {
   const { natures } = useComplaintNatures();
-  if (!invoiceNo) {
-    return (
-      <div className="flex items-center justify-center gap-2 rounded-xl border border-dashed border-gray-200 px-4 py-5 text-center text-theme-sm text-gray-500">
-        <Svg className="h-5 w-5 text-gray-400">
-          <path d="M12 3l8 4.5v9L12 21l-8-4.5v-9L12 3zM4 7.5l8 4.5 8-4.5M12 12v9" />
-        </Svg>
-        Select an invoice above to pull in its product lines.
-      </div>
-    );
-  }
+  // if (!invoiceNo) {
+  //   return (
+  //     <div className="flex items-center justify-center gap-2 rounded-xl border border-dashed border-gray-200 px-4 py-5 text-center text-theme-sm text-gray-500">
+  //       <Svg className="h-5 w-5 text-gray-400">
+  //         <path d="M12 3l8 4.5v9L12 21l-8-4.5v-9L12 3zM4 7.5l8 4.5 8-4.5M12 12v9" />
+  //       </Svg>
+  //       Select an invoice above to pull in its product lines.
+  //     </div>
+  //   );
+  // }
   if (isLoading) return <p className="rounded-2xl border border-gray-200 px-4 py-6 text-center text-theme-sm text-gray-500">Loading product lines…</p>;
   if (error) return <Alert variant="error">{error}</Alert>;
   if (lines.length === 0) {
     return <p className="rounded-2xl border border-gray-200 px-4 py-6 text-center text-theme-sm text-gray-500">No product lines found for {invoiceNo}.</p>;
   }
-  const involved = lines.filter((l) => Number(defects[l.line_key]?.qty) > 0).length;
   const cell = 'px-2 py-2.5 align-top';
   return (
     <div className="overflow-hidden rounded-xl border border-gray-200 bg-white">
-      <div className="flex items-center justify-between border-b border-gray-100 px-4 py-2.5 text-theme-xs text-gray-500">
-        <span className="font-medium text-gray-700">{title || `Product lines on ${invoiceNo}`}</span>
-        <span className="flex items-center gap-3">
-          <span>{involved} of {lines.length} with defects</span>
-          {headerAction}
-        </span>
+      <div className="flex flex-wrap items-center gap-x-2.5 gap-y-2 border-b border-gray-100 bg-gray-50/60 px-4 py-2.5 text-theme-xs text-gray-500">
+        <span className="mr-1 font-semibold text-gray-800">{title || `Product lines on ${invoiceNo}`}</span>
+        {details
+          .filter(([, , value]) => value)
+          .map(([icon, label, value]) => (
+            <span key={label} className="inline-flex items-center gap-1.5 rounded-md bg-white px-2 py-1 ring-1 ring-inset ring-gray-200">
+              <span className="text-gray-400">
+                <Svg className="h-3.5 w-3.5">{icon}</Svg>
+              </span>
+              <span className="text-gray-500">{label}</span>
+              <span className="font-semibold text-gray-800">{value}</span>
+            </span>
+          ))}
+        {headerAction && <span className="ml-auto flex items-center gap-3">{headerAction}</span>}
       </div>
       <div className="custom-scrollbar overflow-x-auto">
         <table className="w-full min-w-[60rem] text-left text-theme-sm">
@@ -562,9 +811,7 @@ function InvoiceLines({ invoiceNo, lines, isLoading, error, defects, onChange, l
           </tbody>
         </table>
       </div>
-      <p className="border-t border-gray-100 bg-gray-50 px-4 py-2.5 text-theme-xs text-gray-500">
-        Nature of Complaint is captured per product line. Enter a defective quantity on at least one line.
-      </p>
+    
     </div>
   );
 }
@@ -781,6 +1028,15 @@ function FileComplaintForm({ onReset }) {
   const [errors, setErrors] = useState({});
   const [submitError, setSubmitError] = useState('');
   const [isSaving, setIsSaving] = useState(false);
+  // Complaint intimation date: the day the complaint was reported. Today by default; an earlier day may be picked.
+  // UI only for now: it is not sent with the complaint (no column for it yet).
+  const [intimationDate, setIntimationDate] = useState(() => todayIso());
+  // Answers to the termite questions (shown only when Termite is a nature of complaint).
+  const [termiteChecks, setTermiteChecks] = useState(NO_TERMITE_CHECKS);
+  function answerTermite(key, value) {
+    setTermiteChecks((t) => ({ ...t, [key]: value, ...(key === 'other_brands' && value !== 'YES' ? { other_brands_affected: '' } : {}) }));
+    setErrors((e) => ({ ...e, termiteChecks: undefined }));
+  }
 
   const [branches, setBranches] = useState([]);
   const [branchesState, setBranchesState] = useState({ loading: false, error: '' });
@@ -819,6 +1075,7 @@ function FileComplaintForm({ onReset }) {
     setCertificate([]);
     setTermite([]);
     setVideo([]);
+    setTermiteChecks(NO_TERMITE_CHECKS);
     setErrors({});
     setSubmitError('');
   }
@@ -847,6 +1104,10 @@ function FileComplaintForm({ onReset }) {
           setCertificate(saved.certificate);
           setTermite(saved.termite);
           setVideo(saved.video);
+          complaintsApi
+            .termiteChecks(editId)
+            .then((t) => !cancelled && t && setTermiteChecks({ ...NO_TERMITE_CHECKS, ...t }))
+            .catch(() => {});
           setBranches([saved.branch]);
           setDealers([saved.dealer]);
           setInvoices([saved.invoice]);
@@ -901,6 +1162,7 @@ function FileComplaintForm({ onReset }) {
     setCertificate([]);
     setTermite([]);
     setVideo([]);
+    setTermiteChecks(NO_TERMITE_CHECKS);
     setErrors({});
     setSubmitError('');
     setDealers([]);
@@ -1002,32 +1264,38 @@ function FileComplaintForm({ onReset }) {
 
   const invoice = useMemo(() => invoices.find((i) => i.document_number === form.invoiceNo), [invoices, form.invoiceNo]);
 
-  // Display only: the invoice list newest first, with an optional month filter.
-  // The loaded list itself and how an invoice is picked stay as they are.
-  const [invoiceMonth, setInvoiceMonth] = useState('');
-  useEffect(() => setInvoiceMonth(''), [dealerCode]);
-  const monthKey = (i) => String(i.document_date || '').slice(0, 7);
+  // Display only: the invoice list newest first, with an optional invoice month range (YYYY-MM).
+  // Either end may be left empty. The loaded list itself and how an invoice is picked stay as they are.
+  // Each end is one month, 'YYYY-MM', picked in the month calendar. Either end may be left empty.
+  const [invoiceFrom, setInvoiceFrom] = useState('');
+  const [invoiceTo, setInvoiceTo] = useState('');
+  function clearInvoiceRange() {
+    setInvoiceFrom('');
+    setInvoiceTo('');
+  }
+  useEffect(clearInvoiceRange, [dealerCode]);
+  const invoiceFiltered = Boolean(invoiceFrom || invoiceTo);
+  const rangeLocked = isEdit || !dealerCode || invoicesState.loading || invoices.length === 0;
   const sortedInvoices = useMemo(
     () => [...invoices].sort((a, b) => String(b.document_date || '').localeCompare(String(a.document_date || ''))),
     [invoices],
   );
-  const invoiceMonths = useMemo(() => {
-    const counts = new Map();
-    sortedInvoices.forEach((i) => {
-      const k = monthKey(i);
-      if (k) counts.set(k, (counts.get(k) || 0) + 1);
-    });
-    return [...counts].map(([key, count]) => ({
-      key,
-      count,
-      label: new Date(`${key}-01T00:00:00`).toLocaleDateString('en-IN', { month: 'short', year: 'numeric' }),
-    }));
-  }, [sortedInvoices]);
-  const shownInvoices = useMemo(() => {
-    if (!invoiceMonth) return sortedInvoices;
-    // Keep the picked invoice in the list, so the box does not go blank.
-    return sortedInvoices.filter((i) => monthKey(i) === invoiceMonth || i.document_number === form.invoiceNo);
-  }, [sortedInvoices, invoiceMonth, form.invoiceNo]);
+  // Months that have invoices for this dealer ('YYYY-MM'), marked with a dot in the month calendar.
+  const invoiceMonthKeys = useMemo(
+    () => new Set(sortedInvoices.map((i) => String(i.document_date || '').slice(0, 7)).filter(Boolean)),
+    [sortedInvoices],
+  );
+  const inRange = useMemo(() => {
+    const month = (i) => String(i.document_date || '').slice(0, 7);
+    return (i) => (!invoiceFrom || (month(i) && month(i) >= invoiceFrom)) && (!invoiceTo || (month(i) && month(i) <= invoiceTo));
+  }, [invoiceFrom, invoiceTo]);
+  // Keep the picked invoice in the list, so the box does not go blank.
+  const shownInvoices = useMemo(
+    () => (invoiceFiltered ? sortedInvoices.filter((i) => inRange(i) || i.document_number === form.invoiceNo) : sortedInvoices),
+    [sortedInvoices, invoiceFiltered, inRange, form.invoiceNo],
+  );
+  // How many invoices are inside the range (the picked invoice kept in the list is not counted).
+  const filteredCount = useMemo(() => invoices.filter(inRange).length, [invoices, inRange]);
   const branch = useMemo(() => branches.find((b) => b.name === sellingBranch), [branches, sellingBranch]);
   const isEndCustomer = form.origin === 'END_CUSTOMER';
 
@@ -1155,12 +1423,16 @@ function FileComplaintForm({ onReset }) {
     // Filing needs 3 site photographs. A saved complaint may keep fewer, but not none.
     if (photos.length < (isEdit ? 1 : MIN_PHOTOS)) e.photos = isEdit ? 'Attach at least one site photograph.' : `Attach at least ${MIN_PHOTOS} site photographs.`;
     // The Coordinator cannot change these two, so they are only required of the filer.
-    if (!coordinatorEdit && !form.remarks.trim()) e.remarks = 'Enter the Dealer / Customer remarks.';
+    if (!coordinatorEdit && !form.remarks.trim()) e.remarks = 'Enter the Dealer remarks.';
     if (!coordinatorEdit && !form.branchRemarks.trim()) e.branchRemarks = 'Enter the Branch remarks.';
     if (isEdit && pageAccess?.isCoordinator && !form.coordinatorRemarks.trim()) e.coordinatorRemarks = 'Enter the Coordinator remarks.';
     // Older End-Customer complaints have no certificate, so only a new filing needs one.
     if (isEndCustomer && !isEdit && certificate.length === 0) e.certificate = 'Attach the guarantee certificate.';
     if (needsTermite && termite.length === 0) e.termite = 'Attach the termite certificate. Termite is chosen as a nature of complaint.';
+    if (needsTermite && !coordinatorEdit) {
+      const missing = TERMITE_QUESTIONS.some(([k]) => !termiteChecks[k]) || (termiteChecks.other_brands === 'YES' && !termiteChecks.other_brands_affected);
+      if (missing) e.termiteChecks = 'Answer all the termite questions.';
+    }
     return e;
   }
 
@@ -1211,6 +1483,12 @@ function FileComplaintForm({ onReset }) {
           termite: needsTermite ? termite.map((f) => f.path ?? f) : [],
           video: video[0] ? video[0].path ?? video[0] : null,
         });
+        // Termite answers, saved by their own call (the Coordinator cannot change them).
+        let termiteChanged = false;
+        if (needsTermite && !coordinatorEdit) {
+          const saved = await complaintsApi.setTermiteChecks(editId, termiteChecks, true);
+          termiteChanged = Boolean(saved?.changed);
+        }
         // The Coordinator remarks are saved by their own call, only by a Coordinator or Super Admin.
         let remarksChanged = false;
         if (canWriteCoordinatorRemarks && form.coordinatorRemarks.trim() !== String(savedRow?.coordinator_remarks ?? '').trim()) {
@@ -1278,14 +1556,14 @@ function FileComplaintForm({ onReset }) {
           }
         }
         setEditedNotice({
-          message: !result?.changed && !remarksChanged && !remarkSaved
+          message: !result?.changed && !remarksChanged && !remarkSaved && !termiteChanged
             ? 'Nothing was changed.'
             : result.rerouted
               ? `It now goes to ${result.waitingOn || 'a different approver'} for approval.`
               : remarkSaved
                 ? 'Your remarks are saved. The complaint filer can see them. The complaint is still with you for a decision.'
                 : '',
-          changed: Boolean(result?.changed) || remarksChanged || remarkSaved,
+          changed: Boolean(result?.changed) || remarksChanged || remarkSaved || termiteChanged,
           complaintNo: result?.complaintNo || editState.complaintNo,
         });
       } catch (err) {
@@ -1296,7 +1574,7 @@ function FileComplaintForm({ onReset }) {
       return;
     }
     try {
-      const { complaintNo, branchRemarksError } = await complaintsApi.file({
+      const { complaintNo, branchRemarksError, termiteChecksError } = await complaintsApi.file({
         origin: form.origin,
         selling_branch: sellingBranch,
         dealer_code: dealerCode,
@@ -1323,6 +1601,7 @@ function FileComplaintForm({ onReset }) {
         extraFiles: extras,
         certificateFile: isEndCustomer ? certificate[0] : null,
         termiteFiles: needsTermite ? termite : [],
+        termiteChecks: needsTermite ? termiteChecks : null,
         videoFile: video[0] ?? null,
       });
       // The complaint is saved and routed. The look-up only names who it waits on.
@@ -1334,6 +1613,7 @@ function FileComplaintForm({ onReset }) {
         // Keep the default message.
       }
       if (branchRemarksError) message += ` Branch remarks not saved: ${branchRemarksError}`;
+      if (termiteChecksError) message += ` Termite answers not saved: ${termiteChecksError}`;
       // Keep a copy of what was filed, for the success dialog and the print.
       setDone({
         complaintNo,
@@ -1393,7 +1673,7 @@ function FileComplaintForm({ onReset }) {
     }
   }
 
-  const textareaClass = `${INPUT} ${INPUT_OK} h-auto min-h-20 resize-y py-2.5`;
+  const textareaClass = `${INPUT} ${INPUT_OK} h-auto min-h-[4.5rem] resize-y !px-3 py-2 !text-theme-sm`;
 
   // Progress through the three steps, for the badges and the progress chips.
   const partiesDone =
@@ -1419,536 +1699,599 @@ function FileComplaintForm({ onReset }) {
       live
       actions={[{ label: backLabel, variant: 'secondary', onClick: () => toHistory() }]}
     >
-      <form id="file-complaint-form" onSubmit={handleSubmit} noValidate className="flex w-full min-w-0 flex-col gap-4">
-        <OriginCards value={form.origin} onChange={changeOrigin} disabled={isEdit} />
-
-        <nav aria-label="Progress" className="flex flex-wrap gap-2">
-          {steps.map((s) => (
-            <a
-              key={s.id}
-              href={`#${s.id}`}
-              onClick={(ev) => {
-                ev.preventDefault();
-                document.getElementById(s.id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-              }}
-              className={`flex items-center gap-2 rounded-full border px-3 py-1 text-theme-xs font-medium transition-colors ${
-                s.done ? 'border-success-200 bg-success-50 text-success-700' : 'border-gray-200 bg-white text-gray-500 hover:border-brand-200 hover:text-brand-600'
-              }`}
-            >
-              <span className={`flex h-4 w-4 items-center justify-center rounded-full text-[10px] font-semibold ${s.done ? 'bg-success-500 text-white' : 'bg-gray-100 text-gray-500'}`}>
-                {s.done ? <Svg className="h-3 w-3">{CHECK}</Svg> : s.letter}
-              </span>
-              {s.title}
-            </a>
-          ))}
-        </nav>
-
-        <Section id="step-parties" step="A" icon={SECTION_ICONS.parties} title="Origination & Dealer" hint="Complaint source and dealer selection" done={steps[0].done}>
-          <div className="grid grid-cols-1 gap-x-5 gap-y-4 md:grid-cols-2">
-            <div className="grid grid-cols-1 gap-x-5 gap-y-4 md:col-span-2 md:grid-cols-2">
-
-            <div id="complaint-sellingBranch">
-              <Select
-                id="complaint-branch"
-                label={<Req>Selling Branch</Req>}
-                value={form.sellingBranch}
-                onChange={(e) => {
-                  set('sellingBranch', e.target.value);
-                  set('dealerCode', '');
-                  set('invoiceNo', '');
-                }}
-                disabled={isEdit || branchesState.loading || branches.length <= 1}
-                className={errors.sellingBranch ? '!border-error-300' : ''}
-              >
-                {branchesState.loading && <option value="">Loading branches…</option>}
-                {!branchesState.loading && branches.length === 0 && <option value="">No selling branch assigned</option>}
-                {branches.map((b) => (
-                  <option key={b.name} value={b.name}>
-                    {b.name}
-                  </option>
-                ))}
-              </Select>
-              {errors.sellingBranch && <p className={HINT_ERROR}>{errors.sellingBranch}</p>}
-              {branchesState.error ? (
-                <Alert variant="error" className="mt-2">{branchesState.error}</Alert>
-              ) : (
-                <p className="mt-1.5 text-theme-xs text-gray-500">
-                  {branches.length > 1 ? `${branches.length} selling branches are tagged to you.` : 'Your selling branch.'}
-                </p>
-              )}
-            </div>
-
-            <div id="complaint-dealerCode">
-              <Select
-                id="complaint-dealer"
-                label={<Req>Dealer Name</Req>}
-                value={form.dealerCode}
-                onChange={(e) => {
-                  set('dealerCode', e.target.value);
-                  set('invoiceNo', '');
-                }}
-                disabled={isEdit || !form.sellingBranch || dealersState.loading}
-                className={errors.dealerCode ? '!border-error-300' : ''}
-              >
-                <option value="">
-                  {!form.sellingBranch ? 'Select a selling branch first' : dealersState.loading ? 'Loading dealers…' : dealers.length === 0 ? 'No dealers in this branch' : '— select —'}
-                </option>
-                {dealers.map((d) => (
-                  <option key={d.customer_code} value={d.customer_code}>
-                    {d.customer_name} ({d.customer_code})
-                  </option>
-                ))}
-              </Select>
-              {errors.dealerCode && <p className={HINT_ERROR}>{errors.dealerCode}</p>}
-              {dealersState.error ? (
-                <Alert variant="error" className="mt-2">{dealersState.error}</Alert>
-              ) : (
-                <p className="mt-1.5 text-theme-xs text-gray-500">Dealers with sales in {form.sellingBranch || 'the selected branch'}.</p>
-              )}
-            </div>
-            </div>
-
-            {dealer && (
-              <div className="md:col-span-2">
-                <DealerCard id="complaint-dealer-details" dealer={dealer} sellingBranch={form.sellingBranch} />
-              </div>
-            )}
-
-            {(dealer || isEdit) && (
-              <div id="complaint-dealer-addresses" className="md:col-span-2">
-                <DealerAddresses rows={addresses} loading={addressesLoading} />
-              </div>
-            )}
-
-            <div className="grid grid-cols-1 gap-x-4 sm:grid-cols-3 md:col-span-2">
-              <TextInput
-                id="complaint-date"
-                label="Complaint Date"
-                value={complaintDate ? formatDate(complaintDate) : ''}
-                readOnly
-                disabled={isEdit}
-                hint={isEdit ? 'Filed date' : 'Today, automatic'}
-              />
-              <TextInput
-                id="complaint-target-close-date"
-                label="Target Close Date"
-                value={targetCloseDate ? formatDate(targetCloseDate) : ''}
-                readOnly
-                disabled={isEdit}
-                hint={`${CLOSE_WITHIN_DAYS} days from the complaint date`}
-              />
-              <TextInput
-                id="complaint-actual-close-date"
-                label="Actual Close Date"
-                value={editState.actualCloseDate ? formatDate(editState.actualCloseDate) : ''}
-                placeholder="Not closed yet"
-                readOnly
-                disabled={isEdit}
-                hint="Set when approved or rejected"
-              />
-            </div>
-            {factory && (
-              <div className="md:col-span-2">
-                <Select
-                  id="complaint-factory-response"
-                  label="Factory Response"
-                  wrapperClassName="w-56"
-                  value={form.factoryResponse}
-                  disabled={coordinatorEdit}
-                  onChange={(e) => set('factoryResponse', e.target.value)}
-                >
-                  <option value="">— select —</option>
-                  <option value="SATISFIED">Satisfied</option>
-                  <option value="DISSATISFIED">Dissatisfied</option>
-                </Select>
-              </div>
-            )}
-            <div className="grid grid-cols-1 items-start gap-x-4 gap-y-4 sm:grid-cols-3 md:col-span-2">
-              <div id="complaint-visitDate" className="grid grid-cols-1 items-start gap-x-4 gap-y-3 sm:col-span-2 sm:grid-cols-2">
-                <div>
-                  <p className={LABEL} id="complaint-physical-visit-label">
-                    <Req>Physical Visit</Req>
-                  </p>
-                  {(() => {
-                    const on = form.physicalVisit === 'YES';
-                    return (
-                      <button
-                        type="button"
-                        role="switch"
-                        aria-checked={on}
-                        aria-labelledby="complaint-physical-visit-label"
-                        disabled={isEdit}
-                        onClick={() => {
-                          set('physicalVisit', on ? 'NO' : 'YES');
-                          if (on) set('visitDate', '');
-                        }}
-                        className="flex h-11 items-center gap-3 focus:outline-none disabled:cursor-not-allowed disabled:opacity-60"
-                      >
-                        <span
-                          className={`relative inline-flex h-8 w-[4.5rem] shrink-0 items-center rounded-full border-2 transition-colors duration-200 ${
-                            on ? 'border-brand-500 bg-brand-500' : 'border-gray-300 bg-gray-200'
-                          }`}
-                        >
-                          <span className={`absolute text-[11px] font-bold uppercase tracking-wide ${on ? 'left-2.5 text-white' : 'right-3 text-gray-500'}`}>
-                            {on ? 'Yes' : 'No'}
-                          </span>
-                          <span
-                            className={`absolute top-0.5 h-6 w-6 rounded-full bg-white shadow-theme-sm transition-all duration-200 ${on ? 'left-[calc(100%-1.625rem)]' : 'left-0.5'}`}
-                          />
-                        </span>
-                        <span className={`text-theme-sm font-medium ${on ? 'text-brand-600' : 'text-gray-500'}`}>
-                          {on ? 'Visit done' : 'No visit'}
-                        </span>
-                      </button>
-                    );
-                  })()}
-                </div>
-                {form.physicalVisit === 'YES' && (
-                  <TextInput
-                    id="complaint-visit-date"
-                    label={<Req>Physical Visit Date</Req>}
-                    type="date"
-                    max={today}
-                    value={form.visitDate}
-                    onChange={(e) => set('visitDate', e.target.value)}
-                    disabled={isEdit}
-                    error={errors.visitDate}
-                  />
-                )}
-              </div>
-            </div>
-
-            {isEndCustomer && (
-              <div className="grid grid-cols-1 gap-x-5 gap-y-4 sm:grid-cols-3 md:col-span-2">
-                <div id="complaint-customerName">
-                  <TextInput
-                    id="complaint-customer-name"
-                    label={<Req>Customer Name</Req>}
-                    placeholder="Name of the end-customer"
-                    value={form.customerName}
-                    onChange={(e) => set('customerName', e.target.value)}
-                    disabled={isEdit}
-                    error={errors.customerName}
-                  />
-                </div>
-                <div id="complaint-customerMobile">
-                  <TextInput
-                    id="complaint-customer-mobile"
-                    label={<Req>Customer Mobile</Req>}
-                    type="tel"
-                    inputMode="numeric"
-                    maxLength={10}
-                    placeholder="10-digit mobile number"
-                    value={form.customerMobile}
-                    onChange={(e) => set('customerMobile', e.target.value.replace(/\D/g, ''))}
-                    disabled={isEdit}
-                    error={errors.customerMobile}
-                  />
-                </div>
-                <div id="complaint-leadNumber">
-                  <LeadPicker
-                    id="complaint-lead-number"
-                    label="Lead Number"
-                    value={form.leadNumber}
-                    onSelect={(picked) => {
-                      setLead(picked);
-                      set('leadNumber', picked?.lead_code || '');
-                    }}
-                    disabled={isEdit}
-                  />
-                </div>
-              </div>
-            )}
-
-            {isEndCustomer && lead && (
-              <div id="complaint-lead-details" className="md:col-span-2">
-                {lead.missing ? (
-                  <p className="text-theme-xs text-gray-500">Lead {lead.lead_code} is not in the lead report now.</p>
-                ) : (
-                  <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
-                    <InfoCard label="Architect" value={lead.linked_architect} />
-                    <InfoCard label="Project" value={lead.project_name} />
-                    <InfoCard label="City" value={lead.city} />
-                    <InfoCard label="Linked Dealer" value={lead.linked_dealer} />
-                    <InfoCard label="Lead Status" value={lead.lead_status} />
-                  </div>
-                )}
-              </div>
-            )}
-          </div>
-        </Section>
-
-        <Section id="step-invoice" step="B" icon={SECTION_ICONS.invoice} title="Invoice & product lines"  done={steps[1].done}>
-          <div className="mb-4 grid grid-cols-1 gap-x-5 gap-y-4 md:grid-cols-2 lg:grid-cols-[minmax(12rem,0.7fr)_1.3fr_1fr]">
-            <div id="complaint-invoiceMonth" className="md:col-span-2 lg:col-span-1">
-              <Select
-                id="complaint-invoice-month"
-                label="Invoice Month"
-                value={invoiceMonth}
-                onChange={(e) => setInvoiceMonth(e.target.value)}
-                disabled={isEdit || !dealerCode || invoicesState.loading || invoiceMonths.length === 0}
-              >
-                <option value="">All months{invoices.length ? ` (${invoices.length})` : ''}</option>
-                {invoiceMonths.map((m) => (
-                  <option key={m.key} value={m.key}>
-                    {m.label} ({m.count})
-                  </option>
-                ))}
-              </Select>
-              <p className="mt-1.5 text-theme-xs text-gray-500">Filter the invoice list by month.</p>
-            </div>
-            <div id="complaint-invoiceNo">
-              <Select
-                id="complaint-invoice"
-                label={<Req>Invoice Number</Req>}
-                value={form.invoiceNo}
-                onChange={(e) => set('invoiceNo', e.target.value)}
-                disabled={isEdit || !dealerCode || invoicesState.loading}
-                className={errors.invoiceNo ? '!border-error-300' : ''}
-              >
-                <option value="">
-                  {!dealerCode ? 'Select a dealer first' : invoicesState.loading ? 'Loading invoices…' : invoices.length === 0 ? 'No invoices found for this dealer' : '— select —'}
-                </option>
-                {shownInvoices.map((i) => (
-                  <option key={i.document_number} value={i.document_number}>
-                    {[i.document_number, i.document_date ? formatDate(i.document_date) : '', i.net_amount != null ? formatRupees(i.net_amount) : ''].filter(Boolean).join(' · ')}
-                  </option>
-                ))}
-              </Select>
-              {errors.invoiceNo ? (
-                <p className={HINT_ERROR}>{errors.invoiceNo}</p>
-              ) : (
-                invoices.length > 0 && (
-                  <p className="mt-1.5 text-theme-xs text-gray-500">
-                    Latest invoice first{invoiceMonth ? ` · ${shownInvoices.length} in this month` : ''}.
-                  </p>
-                )
-              )}
-              {invoicesState.error && <Alert variant="error" className="mt-2">{invoicesState.error}</Alert>}
-            </div>
-            <div id="complaint-amount">
-              <TextInput
-                id="complaint-amount-input"
-                label={<Req>Approx Complaint Amount (₹)</Req>}
-                type="text"
-                inputMode="decimal"
-                placeholder="Approximate compensation value"
-                value={withCommas(form.amount)}
-                onChange={(e) => set('amount', amountDigits(e.target.value))}
-                error={errors.amount}
-              />
-              <p className="-mt-3 text-theme-xs text-gray-500">The amount decides which manager level approves.</p>
-            </div>
-          </div>
-          {form.invoiceNo && (
-            <div className="mb-4 grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-5">
-              <InfoCard label="Invoice Date" value={invoice?.document_date ? formatDate(invoice.document_date) : ''} />
-              <InfoCard label="Zone" value={branch?.zone || dealer?.zone} />
-              <InfoCard label="Billing Branch" value={invoice?.billing_branch} />
-              <InfoCard label="Selling Branch" value={sellingBranch} />
-              <InfoCard label="Manufacturing Factory" value={factory} />
-            </div>
-          )}
-          <div id="complaint-lines">
-            <InvoiceLines
-              invoiceNo={form.invoiceNo}
-              lines={lines}
-              isLoading={linesState.loading}
-              error={linesState.error}
-              defects={defects}
-              onChange={changeDefect}
-              lineErrors={errors.lineErrors}
+      <form
+        id="file-complaint-form"
+        onSubmit={handleSubmit}
+        noValidate
+        className="flex w-full min-w-0 flex-col gap-4"
+      >
+        <div id="complaint-wizard-top" className="scroll-mt-28 flex flex-col gap-3 rounded-2xl border border-gray-200 bg-white p-4 shadow-theme-sm lg:flex-row lg:items-start lg:gap-5 lg:px-5">
+          <Select
+            id="complaint-origin"
+            label={<Req>Complaint for</Req>}
+            wrapperClassName="sm:w-72"
+            value={form.origin}
+            disabled={isEdit}
+            onChange={(e) => {
+              if (e.target.value === form.origin) return;
+              changeOrigin(e.target.value);
+            }}
+          >
+            {ORIGINS.map((o) => (
+              <option key={o.value} value={o.value}>
+                {o.option}
+              </option>
+            ))}
+          </Select>
+          <p className="text-theme-sm text-gray-500 lg:max-w-xs lg:pt-8">{ORIGINS.find((o) => o.value === form.origin)?.hint}</p>
+          <div className="grid grid-cols-2 gap-x-4 lg:ml-auto lg:w-[26rem]">
+            <TextInput
+              id="complaint-date"
+              label="Complaint Date"
+              value={complaintDate ? formatDate(complaintDate) : ''}
+              readOnly
+              disabled={isEdit}
+              icon={CALENDAR_ICON}
+              className={`${FIELD_SM} ${FIELD_READONLY} !pl-10`}
             />
-            {errors.lines && <p className={HINT_ERROR}>{errors.lines}</p>}
+            <TextInput
+              id="complaint-actual-close-date"
+              label="Actual Close Date"
+              value={editState.actualCloseDate ? formatDate(editState.actualCloseDate) : ''}
+              placeholder="Not closed yet"
+              readOnly
+              disabled={isEdit}
+              icon={CALENDAR_ICON}
+              className={`${FIELD_SM} ${FIELD_READONLY} !pl-10`}
+            />
           </div>
+        </div>
 
-          {isEdit && !coordinatorEdit && (
-            <div id="complaint-addLines" className="mt-3">
-              <AddedRows
-                rows={addRows}
-                addable={addable ?? []}
-                defects={addedDefects}
-                onKey={setRowKey}
-                onChange={changeAddedDefect}
-                onRemove={removeRow}
-                errors={errors.addErrors}
-              />
-              {errors.addLines && <p className={HINT_ERROR}>{errors.addLines}</p>}
-              <div className="mt-3 flex flex-wrap items-center gap-3">
-                <Button type="button" variant="secondary" size="sm" onClick={addRow}>
-                  + Add another product
-                </Button>
-                {addNote && <p className="text-theme-sm text-gray-600">{addNote}</p>}
-              </div>
-            </div>
-          )}
-        </Section>
+            {/* 1. Source and dealer */}
+            <FormCard n={1} title="Source and dealer" done={steps[0].done}>
+            <div className="flex flex-col gap-5">
+              <div className="grid grid-cols-1 items-start gap-x-4 gap-y-3 sm:grid-cols-2 lg:grid-cols-[1fr_1.6fr_0.8fr_0.8fr]">
+                <div id="complaint-sellingBranch">
+                  <Select
+                    id="complaint-branch"
+                    label={<Req>Selling Branch</Req>}
+                    value={form.sellingBranch}
+                    onChange={(e) => {
+                      set('sellingBranch', e.target.value);
+                      set('dealerCode', '');
+                      set('invoiceNo', '');
+                    }}
+                    disabled={isEdit || branchesState.loading || branches.length <= 1}
+                    className={`${FIELD_SM} ${errors.sellingBranch ? '!border-error-300' : ''}`}
+                  >
+                    {branchesState.loading && <option value="">Loading branches…</option>}
+                    {!branchesState.loading && branches.length === 0 && <option value="">No selling branch assigned</option>}
+                    {branches.map((b) => (
+                      <option key={b.name} value={b.name}>
+                        {b.name}
+                      </option>
+                    ))}
+                  </Select>
+                  {errors.sellingBranch && <p className={HINT_ERROR}>{errors.sellingBranch}</p>}
+                  {branchesState.error && <Alert variant="error" className="mt-2">{branchesState.error}</Alert>}
+                </div>
 
-        <Section id="step-evidence" step="C" icon={SECTION_ICONS.evidence} title="Evidence & remarks"  done={steps[2].done}>
-          <div className="grid grid-cols-1 gap-x-5 gap-y-4 md:grid-cols-2">
-            <div id="complaint-invoiceFile">
-              <FileDrop
-                id="complaint-invoice-file"
-                readOnly={coordinatorEdit}
-                urls={fileUrls}
-                label={<Req>Invoice Copy (Duro)</Req>}
-                title="Attach invoice"
-                hint="PDF or image · one file only"
-                accept="application/pdf,image/jpeg,image/png"
-                files={invoiceFile}
-                onChange={(f) => (setInvoiceFile(f), setErrors((e) => ({ ...e, invoiceFile: undefined })))}
-                onReject={(m) => setErrors((e) => ({ ...e, invoiceFile: m }))}
-                error={errors.invoiceFile}
-              />
-            </div>
-            <div id="complaint-photos">
-              <FileDrop
-                id="complaint-photos-file"
-                readOnly={coordinatorEdit}
-                urls={fileUrls}
-                label={<Req note="(1 to 5)">Site Photographs</Req>}
-                title="Attach photo"
-                hint="JPEG or PNG · up to 5 photos"
-                accept="image/jpeg,image/png"
-                multiple
-                maxFiles={5}
-                files={photos}
-                onChange={(f) => (setPhotos(f), setErrors((e) => ({ ...e, photos: undefined })))}
-                onReject={(m) => setErrors((e) => ({ ...e, photos: m }))}
-                error={errors.photos}
-              />
-            </div>
-            {isEndCustomer && (
-              <div id="complaint-certificate">
-                <FileDrop
-                  id="complaint-certificate-file"
-                readOnly={coordinatorEdit}
-                urls={fileUrls}
-                  label={<Req>Guarantee Certificate</Req>}
-                  title="Attach guarantee certificate"
-                  hint="PDF or image · one file only"
-                  accept="application/pdf,image/jpeg,image/png"
-                  files={certificate}
-                  onChange={(f) => (setCertificate(f), setErrors((e) => ({ ...e, certificate: undefined })))}
-                  onReject={(m) => setErrors((e) => ({ ...e, certificate: m }))}
-                  error={errors.certificate}
+                <div id="complaint-dealerCode">
+                  <Select
+                    id="complaint-dealer"
+                    label={<Req>Dealer Name</Req>}
+                    value={form.dealerCode}
+                    onChange={(e) => {
+                      set('dealerCode', e.target.value);
+                      set('invoiceNo', '');
+                    }}
+                    disabled={isEdit || !form.sellingBranch || dealersState.loading}
+                    className={`${FIELD_SM} ${errors.dealerCode ? '!border-error-300' : ''}`}
+                  >
+                    <option value="">
+                      {!form.sellingBranch ? 'Select a selling branch first' : dealersState.loading ? 'Loading dealers…' : dealers.length === 0 ? 'No dealers in this branch' : '— select —'}
+                    </option>
+                    {dealers.map((d) => (
+                      <option key={d.customer_code} value={d.customer_code}>
+                        {d.customer_name} ({d.customer_code})
+                      </option>
+                    ))}
+                  </Select>
+                  {errors.dealerCode && <p className={HINT_ERROR}>{errors.dealerCode}</p>}
+                  {dealersState.error && <Alert variant="error" className="mt-2">{dealersState.error}</Alert>}
+                </div>
+
+                <TextInput
+                  id="complaint-intimation-date"
+                  label="Complaint Intimation Date"
+                  type="date"
+                  max={today}
+                  value={isEdit ? complaintDate : intimationDate}
+                  onChange={(e) => setIntimationDate(e.target.value)}
+                  disabled={isEdit}
+                  className={FIELD_SM}
+                />
+                <TextInput
+                  id="complaint-target-close-date"
+                  label="Target Close Date"
+                  value={targetCloseDate ? formatDate(targetCloseDate) : ''}
+                  readOnly
+                  disabled={isEdit}
+                  className={`${FIELD_SM} ${FIELD_READONLY}`}
                 />
               </div>
-            )}
-            {needsTermite && (
-              <div id="complaint-termite">
+
+              {dealer && (
+                <div id="complaint-dealer-addresses">
+                  <DealerCard id="complaint-dealer-details" dealer={dealer} sellingBranch={form.sellingBranch} addresses={addresses} addressesLoading={addressesLoading} />
+                </div>
+              )}
+
+
+              {isEndCustomer && (
+                <div className="grid grid-cols-1 gap-x-5 gap-y-4 sm:grid-cols-3">
+                  <div id="complaint-customerName">
+                    <TextInput
+                      id="complaint-customer-name"
+                      label={<Req>Customer Name</Req>}
+                      placeholder="Name of the end-customer"
+                      value={form.customerName}
+                      onChange={(e) => set('customerName', e.target.value)}
+                      disabled={isEdit}
+                      error={errors.customerName}
+                      className={FIELD_SM}
+                    />
+                  </div>
+                  <div id="complaint-customerMobile">
+                    <TextInput
+                      id="complaint-customer-mobile"
+                      label={<Req>Customer Mobile</Req>}
+                      type="tel"
+                      inputMode="numeric"
+                      maxLength={10}
+                      placeholder="10-digit mobile number"
+                      value={form.customerMobile}
+                      onChange={(e) => set('customerMobile', e.target.value.replace(/\D/g, ''))}
+                      disabled={isEdit}
+                      error={errors.customerMobile}
+                      className={FIELD_SM}
+                    />
+                  </div>
+                  <div id="complaint-leadNumber">
+                    <LeadPicker
+                      id="complaint-lead-number"
+                      label="Lead Number"
+                      value={form.leadNumber}
+                      onSelect={(picked) => {
+                        setLead(picked);
+                        set('leadNumber', picked?.lead_code || '');
+                      }}
+                      disabled={isEdit}
+                    />
+                  </div>
+                </div>
+              )}
+
+              {isEndCustomer && lead && (
+                <div id="complaint-lead-details">
+                  {lead.missing ? (
+                    <p className="text-theme-xs text-gray-500">Lead {lead.lead_code} is not in the lead report now.</p>
+                  ) : (
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                      <InfoCard label="Linked Architect" value={lead.linked_architect} />
+                      <InfoCard label="Linked Influencer" value={lead.linked_influencer} />
+                      <InfoCard label="Linked Dealer" value={lead.linked_dealer} />
+                    </div>
+                  )}
+                </div>
+              )}
+
+              <div id="complaint-visitDate" className="rounded-xl border border-gray-200 bg-gray-50/60 p-4">
+                <div className="flex flex-wrap items-start gap-x-6 gap-y-3">
+                  <div>
+                    <p className={LABEL} id="complaint-physical-visit-label">
+                      <Req>Physical Visit</Req>
+                    </p>
+                    {(() => {
+                      const on = form.physicalVisit === 'YES';
+                      return (
+                        <button
+                          type="button"
+                          role="switch"
+                          aria-checked={on}
+                          aria-labelledby="complaint-physical-visit-label"
+                          disabled={isEdit}
+                          onClick={() => {
+                            set('physicalVisit', on ? 'NO' : 'YES');
+                            if (on) set('visitDate', '');
+                          }}
+                          className="flex h-9 items-center gap-2.5 focus:outline-none disabled:cursor-not-allowed disabled:opacity-60"
+                        >
+                          <span
+                            className={`relative inline-flex h-7 w-[3.75rem] shrink-0 items-center rounded-full border-2 transition-colors duration-200 ${
+                              on ? 'border-brand-500 bg-brand-500' : 'border-gray-300 bg-gray-200'
+                            }`}
+                          >
+                            <span className={`absolute text-[10px] font-bold uppercase tracking-wide ${on ? 'left-2 text-white' : 'right-2.5 text-gray-500'}`}>
+                              {on ? 'Yes' : 'No'}
+                            </span>
+                            <span
+                              className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow-theme-sm transition-all duration-200 ${on ? 'left-[calc(100%-1.375rem)]' : 'left-0.5'}`}
+                            />
+                          </span>
+                          <span className={`text-theme-sm font-medium ${on ? 'text-brand-600' : 'text-gray-500'}`}>{on ? 'Visit done' : 'No visit'}</span>
+                        </button>
+                      );
+                    })()}
+                  </div>
+                  {form.physicalVisit === 'YES' && (
+                    <div className="w-full max-w-[13rem]">
+                      <TextInput
+                        id="complaint-visit-date"
+                        label={<Req>Physical Visit Date</Req>}
+                        type="date"
+                        max={today}
+                        value={form.visitDate}
+                        onChange={(e) => set('visitDate', e.target.value)}
+                        disabled={isEdit}
+                        className={FIELD_SM}
+                        error={errors.visitDate}
+                      />
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            </FormCard>
+
+            {/* 2. Invoice and products */}
+            <FormCard n={2} title="Invoice and products" done={steps[1].done}>
+            <div className="flex flex-col gap-4">
+              <div className="grid grid-cols-2 items-start gap-x-4 gap-y-3 lg:grid-cols-[11rem_11rem_minmax(0,1.6fr)_minmax(0,1fr)]">
+                <MonthPicker
+                  id="complaint-invoice-from"
+                  label="Invoice From"
+                  value={invoiceFrom}
+                  onChange={setInvoiceFrom}
+                  max={invoiceTo || todayIso().slice(0, 7)}
+                  marked={invoiceMonthKeys}
+                  disabled={rangeLocked}
+                />
+                <MonthPicker
+                  id="complaint-invoice-to"
+                  label="Invoice To"
+                  value={invoiceTo}
+                  onChange={setInvoiceTo}
+                  min={invoiceFrom}
+                  max={todayIso().slice(0, 7)}
+                  marked={invoiceMonthKeys}
+                  disabled={rangeLocked}
+                />
+                <div id="complaint-invoiceNo" className="col-span-2 lg:col-span-1">
+                  <Select
+                    id="complaint-invoice"
+                    label={<Req>Invoice Number</Req>}
+                    value={form.invoiceNo}
+                    onChange={(e) => set('invoiceNo', e.target.value)}
+                    disabled={isEdit || !dealerCode || invoicesState.loading}
+                    className={`${FIELD_SM} ${errors.invoiceNo ? '!border-error-300' : ''}`}
+                  >
+                    <option value="">
+                      {!dealerCode ? 'Select a dealer first' : invoicesState.loading ? 'Loading invoices…' : invoices.length === 0 ? 'No invoices found for this dealer' : '— select —'}
+                    </option>
+                    {shownInvoices.map((i) => (
+                      <option key={i.document_number} value={i.document_number}>
+                        {[i.document_number, i.document_date ? formatDate(i.document_date) : '', i.net_amount != null ? formatRupees(i.net_amount) : ''].filter(Boolean).join(' · ')}
+                      </option>
+                    ))}
+                  </Select>
+                  {errors.invoiceNo ? (
+                    <p className={HINT_ERROR}>{errors.invoiceNo}</p>
+                  ) : (
+                    invoices.length > 0 && (
+                      <p className="mt-1 flex flex-wrap items-center gap-x-2 text-theme-xs text-gray-500">
+                        {invoiceFiltered ? (
+                          <>
+                            <span className="font-semibold text-brand-600">
+                              {filteredCount === 0 ? 'No invoice in these months' : `${filteredCount} of ${invoices.length} invoices`}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={clearInvoiceRange}
+                              className="font-semibold text-gray-500 hover:text-brand-600 hover:underline"
+                            >
+                              Clear
+                            </button>
+                          </>
+                        ) : (
+                          'Latest invoice first'
+                        )}
+                      </p>
+                    )
+                  )}
+                  {invoicesState.error && <Alert variant="error" className="mt-2">{invoicesState.error}</Alert>}
+                </div>
+                <div id="complaint-amount" className="col-span-2 lg:col-span-1">
+                  <TextInput
+                    id="complaint-amount-input"
+                    label={<Req>Approx Complaint Amount (₹)</Req>}
+                    type="text"
+                    inputMode="decimal"
+                    placeholder="Approximate compensation value"
+                    value={withCommas(form.amount)}
+                    onChange={(e) => set('amount', amountDigits(e.target.value))}
+                    className={FIELD_SM}
+                    error={errors.amount}
+                  />
+                  {/* <p className="-mt-3 text-theme-xs text-gray-500">The amount decides which manager level approves.</p> */}
+                </div>
+              </div>
+              <div id="complaint-lines">
+                <InvoiceLines
+                  invoiceNo={form.invoiceNo}
+                  lines={lines}
+                  isLoading={linesState.loading}
+                  error={linesState.error}
+                  defects={defects}
+                  onChange={changeDefect}
+                  lineErrors={errors.lineErrors}
+                  details={[
+                    [<path key="i" d="M4 6h16v14H4zM4 10h16M8 3v4M16 3v4" />, 'Date', invoice?.document_date ? formatDate(invoice.document_date) : ''],
+                    [<path key="i" d="M7 5h10M7 9h10M7 5c5 0 7 2 7 4s-2 4-7 4l6 6" />, 'Amount', invoice?.net_amount != null ? formatRupees(invoice.net_amount) : ''],
+                    [<path key="i" d="M4 20V6l8-3 8 3v14M9 20v-5h6v5" />, 'Billing', invoice?.billing_branch],
+                  ]}
+                />
+                {errors.lines && <p className={HINT_ERROR}>{errors.lines}</p>}
+              </div>
+
+              {needsTermite && (
+                <div id="complaint-termiteChecks" className={`rounded-xl border p-4 ${errors.termiteChecks ? 'border-error-300 bg-error-50/30' : 'border-brand-200 bg-brand-25'}`}>
+                  <div className="mb-3 flex items-center gap-2.5">
+                    <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-white text-brand-500 shadow-theme-xs">
+                      <Svg className="h-4 w-4">{UPLOAD_ICONS.termite}</Svg>
+                    </span>
+                    <div>
+                      <p className="text-theme-sm font-semibold text-gray-800">
+                        Termite check <span className="text-error-500">*</span>
+                      </p>
+                      {/* <p className="text-theme-xs text-gray-500">Termite is chosen as a nature of complaint. Answer each question.</p> */}
+                    </div>
+                  </div>
+                  <ol className="flex flex-col divide-y divide-brand-100 rounded-lg bg-white ring-1 ring-inset ring-brand-100">
+                    {TERMITE_QUESTIONS.map(([key, question], n) => (
+                      <li key={key} className="px-3 py-2.5">
+                        <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
+                          <p id={`termite-q-${key}`} className="text-theme-sm text-gray-700">
+                            <span className="mr-1.5 font-semibold text-gray-400">{n + 1}.</span>
+                            {question}
+                          </p>
+                          <YesNo
+                            id={`termite-q-${key}`}
+                            value={termiteChecks[key]}
+                            onChange={(v) => answerTermite(key, v)}
+                            disabled={coordinatorEdit}
+                            invalid={Boolean(errors.termiteChecks) && !termiteChecks[key]}
+                          />
+                        </div>
+                        {key === 'other_brands' && termiteChecks.other_brands === 'YES' && (
+                          <div className="mt-2 flex flex-col gap-2 rounded-lg bg-gray-50 px-3 py-2 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
+                            <p id="termite-q-other_brands_affected" className="text-theme-sm text-gray-700">
+                              <span className="mr-1.5 text-gray-400">↳</span>
+                              If yes, are they also affected by termites?
+                            </p>
+                            <YesNo
+                              id="termite-q-other_brands_affected"
+                              value={termiteChecks.other_brands_affected}
+                              onChange={(v) => answerTermite('other_brands_affected', v)}
+                              disabled={coordinatorEdit}
+                              invalid={Boolean(errors.termiteChecks) && !termiteChecks.other_brands_affected}
+                            />
+                          </div>
+                        )}
+                      </li>
+                    ))}
+                  </ol>
+                  {errors.termiteChecks && <p className={HINT_ERROR}>{errors.termiteChecks}</p>}
+                </div>
+              )}
+
+              {isEdit && !coordinatorEdit && (
+                <div id="complaint-addLines">
+                  <AddedRows
+                    rows={addRows}
+                    addable={addable ?? []}
+                    defects={addedDefects}
+                    onKey={setRowKey}
+                    onChange={changeAddedDefect}
+                    onRemove={removeRow}
+                    errors={errors.addErrors}
+                  />
+                  {errors.addLines && <p className={HINT_ERROR}>{errors.addLines}</p>}
+                  <div className="mt-3 flex flex-wrap items-center gap-3">
+                    <Button type="button" variant="secondary" size="sm" onClick={addRow}>
+                      + Add another product
+                    </Button>
+                    {addNote && <p className="text-theme-sm text-gray-600">{addNote}</p>}
+                  </div>
+                </div>
+              )}
+            </div>
+
+            </FormCard>
+
+            {/* 3. Evidence and remarks */}
+            <FormCard n={3} title="Evidence and remarks" done={steps[2].done}>
+            <div className="flex flex-col gap-6">
+              <div>
+                <p className="mb-2.5 text-[11px] font-semibold uppercase tracking-wider text-gray-400">Documents</p>
+                <div className={`grid grid-cols-1 gap-3 sm:grid-cols-2 ${DOC_GRID[3 + (isEndCustomer ? 1 : 0) + (needsTermite ? 1 : 0)]}`}>
+              <div id="complaint-invoiceFile">
                 <FileDrop
-                  id="complaint-termite-file"
-                readOnly={coordinatorEdit}
-                urls={fileUrls}
-                  label={<Req note="(1 to 5)">Termite Certificate</Req>}
-                  title="Attach termite certificate"
-                  hint="PDF or image · up to 5 files"
+                  id="complaint-invoice-file"
+                  readOnly={coordinatorEdit}
+                  urls={fileUrls}
+                  label={<Req>Invoice Copy (Duro)</Req>}
+                  title="Attach invoice"
+                  hint="PDF, JPG or PNG · 1 file"
+                  icon={UPLOAD_ICONS.invoice}
                   accept="application/pdf,image/jpeg,image/png"
+                  files={invoiceFile}
+                  onChange={(f) => (setInvoiceFile(f), setErrors((e) => ({ ...e, invoiceFile: undefined })))}
+                  onReject={(m) => setErrors((e) => ({ ...e, invoiceFile: m }))}
+                  error={errors.invoiceFile}
+                />
+              </div>
+              <div id="complaint-photos">
+                <FileDrop
+                  id="complaint-photos-file"
+                  readOnly={coordinatorEdit}
+                  urls={fileUrls}
+                  label={<Req>Site Photographs</Req>}
+                  title="Attach photo"
+                  hint="JPG or PNG · 1 to 5 photos"
+                  icon={UPLOAD_ICONS.photo}
+                  accept="image/jpeg,image/png"
                   multiple
                   maxFiles={5}
-                  files={termite}
-                  onChange={(f) => (setTermite(f), setErrors((e) => ({ ...e, termite: undefined })))}
-                  onReject={(m) => setErrors((e) => ({ ...e, termite: m }))}
-                  error={errors.termite}
+                  files={photos}
+                  onChange={(f) => (setPhotos(f), setErrors((e) => ({ ...e, photos: undefined })))}
+                  onReject={(m) => setErrors((e) => ({ ...e, photos: m }))}
+                  error={errors.photos}
                 />
               </div>
-            )}
+              {isEndCustomer && (
+                <div id="complaint-certificate">
+                  <FileDrop
+                    id="complaint-certificate-file"
+                    readOnly={coordinatorEdit}
+                    urls={fileUrls}
+                    label={<Req>Guarantee Certificate</Req>}
+                    title="Attach guarantee certificate"
+                    hint="PDF, JPG or PNG · 1 file"
+                    icon={UPLOAD_ICONS.certificate}
+                    accept="application/pdf,image/jpeg,image/png"
+                    files={certificate}
+                    onChange={(f) => (setCertificate(f), setErrors((e) => ({ ...e, certificate: undefined })))}
+                    onReject={(m) => setErrors((e) => ({ ...e, certificate: m }))}
+                    error={errors.certificate}
+                  />
+                </div>
+              )}
+              {needsTermite && (
+                <div id="complaint-termite">
+                  <FileDrop
+                    id="complaint-termite-file"
+                    readOnly={coordinatorEdit}
+                    urls={fileUrls}
+                    label={<Req>Termite Certificate</Req>}
+                    title="Attach termite certificate"
+                    hint="PDF, JPG or PNG · 1 to 5 files"
+                    icon={UPLOAD_ICONS.termite}
+                    accept="application/pdf,image/jpeg,image/png"
+                    multiple
+                    maxFiles={5}
+                    files={termite}
+                    onChange={(f) => (setTermite(f), setErrors((e) => ({ ...e, termite: undefined })))}
+                    onReject={(m) => setErrors((e) => ({ ...e, termite: m }))}
+                    error={errors.termite}
+                  />
+                </div>
+              )}
 
-            <div id="complaint-video">
-              <FileDrop
-                id="complaint-video-file"
-                readOnly={coordinatorEdit}
-                urls={fileUrls}
-                label="Site Video (optional)"
-                title="Attach video"
-                hint="MP4, MOV or WebM · one file · up to 50 MB"
-                accept="video/mp4,video/quicktime,video/webm"
-                files={video}
-                maxBytes={VIDEO_MAX_BYTES}
-                onChange={(f) => (setVideo(f), setErrors((e) => ({ ...e, video: undefined })))}
-                onReject={(m) => setErrors((e) => ({ ...e, video: m }))}
-                error={errors.video}
-              />
-            </div>
+              <div id="complaint-video">
+                <FileDrop
+                  id="complaint-video-file"
+                  readOnly={coordinatorEdit}
+                  urls={fileUrls}
+                  label={<>Site Video <span className="font-normal text-gray-400">(optional)</span></>}
+                  title="Attach video"
+                  hint="MP4, MOV or WebM · up to 50 MB"
+                  icon={UPLOAD_ICONS.video}
+                  accept="video/mp4,video/quicktime,video/webm"
+                  files={video}
+                  maxBytes={VIDEO_MAX_BYTES}
+                  onChange={(f) => (setVideo(f), setErrors((e) => ({ ...e, video: undefined })))}
+                  onReject={(m) => setErrors((e) => ({ ...e, video: m }))}
+                  error={errors.video}
+                />
+              </div>
 
-            <div>
-              <label htmlFor="complaint-remarks" className={LABEL}><Req>Dealer / Customer Remarks</Req></label>
-              <textarea
-                id="complaint-remarks"
-                rows={2}
-                value={form.remarks}
-                disabled={coordinatorEdit}
-                onChange={(e) => set('remarks', e.target.value)}
-                className={`${textareaClass} ${errors.remarks ? '!border-error-300' : ''}`}
-              />
-              {errors.remarks && <p className={HINT_ERROR}>{errors.remarks}</p>}
-            </div>
-            <div id="complaint-branchRemarks">
-              <label htmlFor="complaint-branch-remarks" className={LABEL}><Req>Branch Remarks</Req></label>
-              <textarea
-                id="complaint-branch-remarks"
-                rows={2}
-                maxLength={2000}
-                value={form.branchRemarks}
-                disabled={coordinatorEdit}
-                onChange={(e) => set('branchRemarks', e.target.value)}
-                className={`${textareaClass} ${errors.branchRemarks ? '!border-error-300' : ''}`}
-              />
-              {errors.branchRemarks && <p className={HINT_ERROR}>{errors.branchRemarks}</p>}
-            </div>
-            {isEdit && (
-              <div id="complaint-coordinatorRemarks">
-                <label htmlFor="complaint-coordinator-remarks" className={LABEL}>{pageAccess?.isCoordinator ? <Req>Coordinator Remarks</Req> : 'Coordinator Remarks'}</label>
+                </div>
+              </div>
+
+              <div>
+                <p className="mb-2.5 text-[11px] font-semibold uppercase tracking-wider text-gray-400">Remarks</p>
+                <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+              <div id="complaint-remarks-box">
+                <label htmlFor="complaint-remarks" className={LABEL}><Req>Dealer Remarks</Req></label>
                 <textarea
-                  id="complaint-coordinator-remarks"
+                  id="complaint-remarks"
                   rows={2}
-                  maxLength={2000}
-                  placeholder={canWriteCoordinatorRemarks ? '' : 'Written by the Complaint Coordinator'}
-                  value={form.coordinatorRemarks}
-                  disabled={!canWriteCoordinatorRemarks}
-                  onChange={(e) => set('coordinatorRemarks', e.target.value)}
-                  className={`${textareaClass} ${errors.coordinatorRemarks ? '!border-error-300' : ''}`}
+                  placeholder="What the dealer reported"
+                  value={form.remarks}
+                  disabled={coordinatorEdit}
+                  onChange={(e) => set('remarks', e.target.value)}
+                  className={`${textareaClass} ${errors.remarks ? '!border-error-300' : ''}`}
                 />
-                {errors.coordinatorRemarks && <p className={HINT_ERROR}>{errors.coordinatorRemarks}</p>}
+                {errors.remarks && <p className={HINT_ERROR}>{errors.remarks}</p>}
               </div>
-            )}
-            {stageRemarkBox && (
-              <div id="complaint-stageRemark">
-                <label htmlFor="complaint-stage-remark" className={LABEL}>{stageRemarkLabel}</label>
+              <div id="complaint-branchRemarks">
+                <label htmlFor="complaint-branch-remarks" className={LABEL}><Req>Branch Remarks</Req></label>
                 <textarea
-                  id="complaint-stage-remark"
+                  id="complaint-branch-remarks"
                   rows={2}
+                  placeholder="The branch's view of the complaint"
                   maxLength={2000}
-                  placeholder="Optional. Save keeps it without a decision. The complaint filer can see it."
-                  value={stageRemark}
-                  onChange={(e) => setStageRemark(e.target.value)}
-                  className={textareaClass}
+                  value={form.branchRemarks}
+                  disabled={coordinatorEdit}
+                  onChange={(e) => set('branchRemarks', e.target.value)}
+                  className={`${textareaClass} ${errors.branchRemarks ? '!border-error-300' : ''}`}
                 />
+                {errors.branchRemarks && <p className={HINT_ERROR}>{errors.branchRemarks}</p>}
               </div>
-            )}
+              {isEdit && (
+                <div id="complaint-coordinatorRemarks">
+                  <label htmlFor="complaint-coordinator-remarks" className={LABEL}>{pageAccess?.isCoordinator ? <Req>Coordinator Remarks</Req> : 'Coordinator Remarks'}</label>
+                  <textarea
+                    id="complaint-coordinator-remarks"
+                    rows={2}
+                    maxLength={2000}
+                    placeholder={canWriteCoordinatorRemarks ? '' : 'Written by the Complaint Coordinator'}
+                    value={form.coordinatorRemarks}
+                    disabled={!canWriteCoordinatorRemarks}
+                    onChange={(e) => set('coordinatorRemarks', e.target.value)}
+                    className={`${textareaClass} ${errors.coordinatorRemarks ? '!border-error-300' : ''}`}
+                  />
+                  {errors.coordinatorRemarks && <p className={HINT_ERROR}>{errors.coordinatorRemarks}</p>}
+                </div>
+              )}
+              {stageRemarkBox && (
+                <div id="complaint-stageRemark">
+                  <label htmlFor="complaint-stage-remark" className={LABEL}>{stageRemarkLabel}</label>
+                  <textarea
+                    id="complaint-stage-remark"
+                    rows={2}
+                    maxLength={2000}
+                    placeholder="Optional. Save keeps it without a decision. The complaint filer can see it."
+                    value={stageRemark}
+                    onChange={(e) => setStageRemark(e.target.value)}
+                    className={textareaClass}
+                  />
+                </div>
+              )}
+                </div>
+              </div>
+            </div>
 
-            {/* <div className="md:col-span-2">
-              <FileDrop
-                id="complaint-extra-file"
-                label="Additional Supporting Documents"
-                title="Attach document (optional)"
-                hint="Optional"
-                accept="application/pdf,image/jpeg,image/png"
-                multiple
-                files={extras}
-                onChange={setExtras}
-                onReject={(m) => setSubmitError(m)}
-              />
-            </div> */}
-          </div>
-        </Section>
+            </FormCard>
 
         <div className="sticky bottom-3 z-10 flex flex-col gap-3 rounded-2xl border border-gray-200 bg-white/95 p-3 shadow-theme-md backdrop-blur sm:flex-row sm:items-center sm:justify-between sm:px-5">
-          <div className="min-w-0 flex-1">
-            {submitError ? <Alert variant="error">{submitError}</Alert> : <p className="text-theme-sm text-gray-500">{isEdit ? (canApproveHere ? 'Check the details, then save and decide.' : 'Check the details, then save the edit.') : 'Check the details, then register the complaint.'}</p>}
-          </div>
-          <div className="flex shrink-0 gap-3">
+          <div className="min-w-0 flex-1">{submitError && <Alert variant="error">{submitError}</Alert>}</div>
+          <div className="flex flex-wrap justify-end gap-3">
+            <Button type="button" variant="secondary" onClick={() => toHistory()} disabled={isSaving}>
+              Cancel
+            </Button>
             {canApproveHere ? (
               <>
                 <Button type="button" variant="primary" onClick={(e) => handleSubmit(e, 'APPROVED')} isLoading={isSaving} disabled={isSaving}>
@@ -1966,9 +2309,6 @@ function FileComplaintForm({ onReset }) {
                 {isEdit ? 'Save' : 'Register Complaint'}
               </Button>
             )}
-            <Button type="button" variant="secondary" onClick={() => toHistory()} disabled={isSaving}>
-              Cancel
-            </Button>
           </div>
         </div>
       </form>
