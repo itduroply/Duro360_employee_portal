@@ -48,10 +48,39 @@ export const BOARDING = {
 export const DAILY_ALLOWANCE = { M8: 2000, M7: 1500, M6: 1000, M5: 600, M4: 500, M3: 400, M2: 300, M1: 200, M0: 200 };
 export const OWN_STAY = { M8: 4000, M7: 3000, M6: 2500, M5: 2000, M4: 1500, M3: 1200, M2: 1000, M1: 600, M0: 600 };
 
-export const VARIANCE_TOLERANCE = 0.1; // up to 10% over a limit is a variance
-export const MAX_STAY_DAYS = 10;
-export const SUBMIT_WINDOW_HOURS = 72;
-export const SAME_DAY_HOURS = 8;
+// Limits and windows. HR can change these in Policy and setup (table expense_policy).
+export const LIMITS = { variancePct: 10, maxStayDays: 10, submitWindowHours: 72, sameDayHours: 8 };
+// Monthly fuel and own-vehicle maintenance (policy 7.9).
+export const FUEL = {
+  litresPerDay2W: 2, litresPerDay4W: 5, nsmExceptionLitres4W: 4,
+  beyondKmPerDay2W: 60, ratePerKmBeyond2W: 4, maintenanceCap2W: 1000, maintenanceCap4W: 2000,
+};
+
+// The values above, as one object in the shape saved in expense_policy.params.
+export function policyParams() {
+  const copy = (o) => JSON.parse(JSON.stringify(o));
+  return { limits: copy(LIMITS), fuel: copy(FUEL), lodging: copy(LODGING), boarding: copy(BOARDING), da: copy(DAILY_ALLOWANCE), ownStay: copy(OWN_STAY) };
+}
+
+// Puts a saved policy version in place of the values above. Missing keys keep their value.
+export function applyPolicy(params) {
+  if (!params) return;
+  const fill = (target, source) => {
+    if (!source) return;
+    Object.keys(source).forEach((k) => {
+      const v = source[k];
+      target[k] = v && typeof v === 'object' ? { ...v } : v;
+    });
+  };
+  fill(LIMITS, params.limits);
+  fill(FUEL, params.fuel);
+  fill(LODGING, params.lodging);
+  fill(BOARDING, params.boarding);
+  fill(DAILY_ALLOWANCE, params.da);
+  fill(OWN_STAY, params.ownStay);
+}
+
+const tolerance = () => (Number(LIMITS.variancePct) || 0) / 100;
 
 // Train classes, best first within a rank.
 export const TRAIN_CLASSES = [
@@ -133,7 +162,175 @@ export const OTHER_TYPES = [
   { key: 'food', label: 'Food voucher', head: 'Other', bill: 'opt' },
   { key: 'other', label: 'Other business expense', head: 'Other', bill: 'opt' },
 ];
-export const TYPES_BY_CARD = { outstation: OUTSTATION_TYPES, local: LOCAL_TYPES, other: OTHER_TYPES };
+// Monthly fuel claim (Local Conveyance > Monthly fuel, petrol proforma, Form 3). The day grid is
+// turned into 'fuel' lines when the claim is saved; 'extrakm' is worked out; 'maintenance' is typed.
+export const FUEL_TYPES = [
+  { key: 'fuel', label: 'Fuel (petrol slip)', head: 'Fuel', bill: 'yes' },
+  { key: 'extrakm', label: 'Extra km allowance (two-wheeler)', head: 'Fuel', bill: 'auto' },
+  { key: 'maintenance', label: 'Vehicle maintenance (monthly)', head: 'Vehicle Maintenance', bill: 'yes' },
+];
+export const TYPES_BY_CARD = { outstation: OUTSTATION_TYPES, local: LOCAL_TYPES, other: OTHER_TYPES, fuel: FUEL_TYPES };
+// The type list for a claim: a monthly fuel claim is card 'local' with kind 'fuel'.
+export const typesFor = (claim) => TYPES_BY_CARD[claim?.kind === 'fuel' ? 'fuel' : claim?.card] ?? [];
+
+export const DAY_STATUSES = [
+  { key: 'worked', label: 'Worked' },
+  { key: 'leave', label: 'Leave' },
+  { key: 'tour', label: 'Tour' },
+  { key: 'holiday', label: 'Holiday (exigency)' },
+];
+
+// Sales team = HR department Sales or Sales & Marketing. The monthly fuel scheme is for them (policy 7.9).
+export const isSalesDept = (department) => /^sales( & marketing)?$/i.test(String(department || '').trim());
+
+// HR branch names that are not plain state names.
+const BRANCH_STATE = {
+  'DELHI BRANCH OFFICE': 'Delhi', 'DELHI CORPORATE OFFICE': 'Delhi', 'WESTERN U.P': 'Uttar Pradesh', 'CENTRAL U.P.': 'Uttar Pradesh',
+  'ORISSA': 'Odisha', 'KOLKATA(H.O)': 'West Bengal', 'RAJKOT FACTORY': 'Gujarat',
+};
+const titleCase = (s) => String(s || '').toLowerCase().replace(/\b[a-z]/g, (c) => c.toUpperCase());
+export function stateOfBranch(branch) {
+  const b = String(branch || '').trim().toUpperCase();
+  if (!b) return '';
+  return BRANCH_STATE[b] || titleCase(b);
+}
+
+const squash = (s) => String(s || '').toLowerCase().replace(/[^a-z]/g, '');
+/**
+ * Petrol price for an employee. Order: the state HR set on the vehicle; else the employee's city
+ * (HR sub-branch) when the list has it; else the state of the HR branch. A state takes HR's state
+ * rate if there is one, else the average of that state's listed cities. Employees never type it.
+ * rates: [{ city, state, rate, rateDate }]. Returns { rate, label, date } or null.
+ */
+export function petrolRateFor(rates = [], profile = {}) {
+  const cityRows = rates.filter((r) => r.city);
+  const forState = (state) => {
+    if (!state) return null;
+    const own = rates.find((r) => !r.city && squash(r.state) === squash(state));
+    if (own) return { rate: Number(own.rate), label: `${own.state} state rate (set by HR)`, date: own.rateDate };
+    const list = cityRows.filter((r) => squash(r.state) === squash(state));
+    if (!list.length) return null;
+    const avg = Math.round((list.reduce((s, r) => s + Number(r.rate), 0) / list.length) * 100) / 100;
+    return { rate: avg, label: `${list[0].state} state rate (average of ${list.length} listed ${list.length === 1 ? 'city' : 'cities'})`, date: list[0].rateDate };
+  };
+  const override = profile.vehicle?.rateState;
+  if (override) return forState(override);
+  const place = squash(profile.subBranch) || squash(profile.baseCity);
+  if (place) {
+    const hit = cityRows.find((r) => String(r.city).split('/').map(squash).some((part) => part.length >= 4 && (place.includes(part) || part === place)));
+    if (hit) return { rate: Number(hit.rate), label: `${hit.city} city rate`, date: hit.rateDate };
+  }
+  return forState(stateOfBranch(profile.branch));
+}
+
+// Totals of a monthly fuel claim. lines: the 'fuel' and 'extrakm' lines worked out from the day grid,
+// plus the maintenance lines the employee typed.
+export function fuelTotals(claim) {
+  const rate = Number(claim.petrolRate?.rate) || 0;
+  const days = claim.days || [];
+  const isWorkDay = (d) => d.status === 'worked' || d.status === 'holiday';
+  let litres = 0;
+  let extraKm = 0;
+  const fuelLines = [];
+  days.forEach((d) => {
+    const l = Number(d.litres) || 0;
+    if (isWorkDay(d) && claim.vehicleType === '2W' && Number(d.km) > FUEL.beyondKmPerDay2W) extraKm += Number(d.km) - FUEL.beyondKmPerDay2W;
+    if (l <= 0 || !isWorkDay(d)) return; // leave and tour days are blocked by the policy check, never paid
+    litres += l;
+    fuelLines.push({ type: 'fuel', date: d.date, amount: Math.round(l * rate), gst: '', particulars: `${l} L${d.km ? ` · ${d.km} km` : ''} · Rs ${rate.toFixed(2)}/L`, billName: d.billName || '' });
+  });
+  const workingDays = days.filter(isWorkDay).length;
+  const extraAmount = Math.round(extraKm * FUEL.ratePerKmBeyond2W);
+  const maintenance = (claim.lines || []).filter((l) => l.type === 'maintenance');
+  const lines = [
+    ...fuelLines,
+    ...(extraAmount > 0 ? [{ type: 'extrakm', date: days.at(-1)?.date || '', amount: extraAmount, gst: '', particulars: `${extraKm} km above ${FUEL.beyondKmPerDay2W} km a day × Rs ${FUEL.ratePerKmBeyond2W}`, billName: '' }] : []),
+    ...maintenance,
+  ];
+  const fuelAmount = fuelLines.reduce((s, l) => s + l.amount, 0);
+  const maintenanceAmount = maintenance.reduce((s, l) => s + (Number(l.amount) || 0), 0);
+  return { rate, litres, workingDays, extraKm, extraAmount, fuelAmount, maintenanceAmount, total: fuelAmount + extraAmount + maintenanceAmount, lines };
+}
+
+// Financial year (April to March) start of a date, as yyyy-mm-dd.
+const fyStart = (iso) => {
+  const y = +iso.slice(0, 4);
+  return +iso.slice(5, 7) >= 4 ? `${y}-04-01` : `${y - 1}-04-01`;
+};
+
+/**
+ * Policy check of a monthly fuel claim (policy 7.9). ctx: { department, vehicle, grade }; on a
+ * submitted claim it comes from claim.fuelContext, so reviewers see what the employee saw.
+ */
+function evaluateFuel(claim, { grade, profile = {} }) {
+  const issues = [];
+  const block = (msg, rule, field) => issues.push({ level: 'block', msg, rule, field });
+  const flag = (msg, rule) => issues.push({ level: 'flag', msg, rule });
+  const overBy = (pct, msg, rule) => issues.push({ level: pct > LIMITS.variancePct ? 'exception' : 'variance', msg, rule });
+  const ctx = claim.fuelContext || { department: profile.department, vehicle: profile.vehicle };
+  const vehicle = ctx.vehicle;
+  const type = claim.vehicleType;
+  const g = gradeNo(grade);
+  const today = todayIso();
+
+  if (!claim.month) block('Choose the claim month.', 'V-01', 'month');
+  else if (claim.month > today.slice(0, 7)) block('The claim month is in the future.', 'R-02', 'month');
+  if (!vehicle?.type) block('No vehicle is on your profile yet. Ask HR to add your vehicle in Policy and setup.', 'F-01', 'vehicleType');
+  else {
+    if (type && vehicle.type !== type) block(`Your profile shows a ${vehicle.type}, but this claim says ${type}. Choose the matching vehicle.`, 'F-01', 'vehicleType');
+    if (!vehicle.dlValid) block('Ask HR to record a valid driving licence on your profile.', 'F-02', 'vehicleType');
+    if (type === '4W' && !vehicle.ownershipProof) block('A four-wheeler claim needs ownership proof on your profile. Ask HR to add it.', 'F-02', 'vehicleType');
+  }
+  const rate = Number(claim.petrolRate?.rate) || 0;
+  const days = claim.days || [];
+  if (!rate && days.some((d) => Number(d.litres) > 0)) block('No petrol rate is set for your place. Ask HR to add the rate for your state.', 'F-03', 'days');
+  if (!isSalesDept(ctx.department)) issues.push({ level: 'exception', msg: 'The monthly fuel scheme is for the sales team (policy 7.9). Outside sales, claim actual petrol with bills under Daily local travel, with your HOD\'s approval.', rule: 'F-04' });
+  if (type === '4W' && g < 4) issues.push({ level: 'exception', msg: `Four-wheeler fuel is for grade M4 and above (policy 7.9). Grade ${grade} is not entitled.${g === 3 ? ' A DBM or Sales Manager at M3 needs NSM approval.' : ''}`, rule: 'F-05' });
+  if (type === '2W' && g < 1) issues.push({ level: 'exception', msg: `Two-wheeler fuel is for grade M1 and above (policy 7.9). Grade ${grade} is not entitled.`, rule: 'F-05' });
+
+  if (!days.some((d) => Number(d.litres) > 0) && !(claim.lines || []).some((l) => l.type === 'maintenance')) block('Enter the litres for at least one day, or add a maintenance bill.', 'V-02', 'days');
+  const fy = fyStart(today);
+  days.forEach((d) => {
+    const work = d.status === 'worked' || d.status === 'holiday';
+    const litres = Number(d.litres) || 0;
+    const when = fmtDay(d.date);
+    if (claim.month && d.date && d.date.slice(0, 7) !== claim.month) block(`${when}: the date is outside the claim month.`, 'V-03', 'days');
+    if (d.date > today) block(`${when}: the date is in the future.`, 'R-02', 'days');
+    if (!work && litres > 0) block(`${when}: fuel cannot be claimed on a ${d.status} day. Clear the litres or change the day.`, 'F-06', 'days');
+    if (work && litres > 0) {
+      if (!d.billName) block(`${when}: attach the petrol slip.`, 'V-04', 'days');
+      if (d.date && d.date < fy) block(`${when}: a bill from a previous financial year cannot be claimed.`, 'F-07', 'days');
+    }
+    if (d.status === 'holiday' && litres > 0) flag(`${when}: work on a holiday counts only in an exigency, with the Branch or Regional Manager's approval (policy 7.9 c).`, 'F-08');
+  });
+
+  const t = fuelTotals(claim);
+  const perDay = type === '4W' ? (g === 3 ? FUEL.nsmExceptionLitres4W : FUEL.litresPerDay4W) : FUEL.litresPerDay2W;
+  const allowed = t.workingDays * perDay;
+  if (allowed > 0 && t.litres > allowed) {
+    const pct = ((t.litres - allowed) / allowed) * 100;
+    overBy(pct, `Fuel: ${t.litres.toFixed(1)} litres against ${allowed.toFixed(1)} allowed (${t.workingDays} working days × ${perDay} L), ${pct.toFixed(1)}% over.`, 'F-09');
+  }
+  if (t.extraKm > 0) flag(`${t.extraKm} km above ${FUEL.beyondKmPerDay2W} km a day: ${money(t.extraAmount)} at Rs ${FUEL.ratePerKmBeyond2W} a km is added (policy 7.9).`, 'F-10');
+
+  (claim.lines || []).filter((l) => l.type === 'maintenance').forEach((l, i) => {
+    const n = `Maintenance ${i + 1}`;
+    if (!(Number(l.amount) > 0)) block(`${n}: amount must be above zero.`, 'V-02', `line-${i}`);
+    if (!l.date) block(`${n}: date is missing.`, 'V-02', `line-${i}`);
+    else if (claim.month && l.date.slice(0, 7) !== claim.month) block(`${n}: the date is outside the claim month.`, 'V-03', `line-${i}`);
+    if (!l.billName) block(`${n}: attach the garage or repair bill.`, 'V-04', `line-${i}`);
+  });
+  const cap = type === '4W' ? FUEL.maintenanceCap4W : FUEL.maintenanceCap2W;
+  if (t.maintenanceAmount > cap) {
+    const pct = ((t.maintenanceAmount - cap) / cap) * 100;
+    overBy(pct, `Vehicle maintenance: ${money(t.maintenanceAmount)} against a monthly limit of ${money(cap)} (${pct.toFixed(1)}% over).`, 'F-11');
+  }
+
+  const level = (l) => issues.some((i) => i.level === l);
+  const result = level('block') ? 'Blocked' : level('exception') ? 'Exception' : level('variance') ? 'Variance' : 'Within policy';
+  return { result, issues, route: buildRoute(result) };
+}
+const fmtDay = (iso) => (iso ? new Date(`${iso}T00:00:00Z`).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', timeZone: 'UTC' }) : 'A day');
 
 const PERSONAL_WORDS = /\b(spa|alcohol|liquor|beer|wine|movie|cinema|medicine|medical|pharmacy|doctor|hospital)\b/i;
 
@@ -145,7 +342,7 @@ export const daysBetween = (from, to) => Math.round((toUtc(to) - toUtc(from)) / 
 // The 72-hour window starts at the end of the return day (00:00 next day).
 export function submitDeadline(returnDate) {
   if (!returnDate) return null;
-  return new Date(toUtc(returnDate) + 86400000 + SUBMIT_WINDOW_HOURS * 3600000 - 5.5 * 3600000);
+  return new Date(toUtc(returnDate) + 86400000 + LIMITS.submitWindowHours * 3600000 - 5.5 * 3600000);
 }
 export function hoursLeft(returnDate, now = new Date()) {
   const d = submitDeadline(returnDate);
@@ -169,7 +366,7 @@ export function dailyAllowance(claim, grade) {
   if (claim.card !== 'outstation' || !claim.claimDA || !claim.departDate || !claim.returnDate) return 0;
   const rate = DAILY_ALLOWANCE[grade] ?? 0;
   const days = daysBetween(claim.departDate, claim.returnDate) + 1;
-  if (days === 1) return Number(claim.hoursAtDest) > SAME_DAY_HOURS ? Math.round(rate / 2) : 0;
+  if (days === 1) return Number(claim.hoursAtDest) > LIMITS.sameDayHours ? Math.round(rate / 2) : 0;
   return rate * days;
 }
 
@@ -180,6 +377,7 @@ export function lineAmount(line, grade) {
 }
 
 export function claimTotal(claim, grade) {
+  if (claim.kind === 'fuel') return fuelTotals(claim).total;
   return claim.lines.reduce((s, l) => s + lineAmount(l, grade), 0) + dailyAllowance(claim, grade);
 }
 
@@ -201,7 +399,8 @@ function overLimit(amount, limit) {
  * (Within policy | Variance | Exception | Blocked), every issue with its rule,
  * and the approval route. Blocked claims cannot be submitted.
  */
-export function evaluateClaim(claim, { grade, travelRequests = [] } = {}) {
+export function evaluateClaim(claim, { grade, travelRequests = [], profile } = {}) {
+  if (claim.kind === 'fuel') return evaluateFuel(claim, { grade, profile });
   const issues = [];
   const block = (msg, rule, field) => issues.push({ level: 'block', msg, rule, field });
   const exception = (msg, rule) => issues.push({ level: 'exception', msg, rule });
@@ -239,7 +438,7 @@ export function evaluateClaim(claim, { grade, travelRequests = [] } = {}) {
   if (out && claim.mode === 'own' && !approvedTr) exception('Personal vehicle needs an approved travel request.', 'R-20');
 
   const nights = out && claim.departDate && claim.returnDate ? Math.max(0, daysBetween(claim.departDate, claim.returnDate)) : 0;
-  if (out && nights + 1 > MAX_STAY_DAYS) exception(`Stay of ${nights + 1} days is more than ${MAX_STAY_DAYS} days at one place.`, 'R-07');
+  if (out && nights + 1 > LIMITS.maxStayDays) exception(`Stay of ${nights + 1} days is more than ${LIMITS.maxStayDays} days at one place.`, 'R-07');
   if (out && claim.departDate && claim.returnDate && claim.returnDate >= claim.departDate) {
     const late = hoursLeft(claim.returnDate);
     if (late != null && late < 0) flag('Submitted after the 72-hour window. The manager will be alerted.', 'R-04');
@@ -271,7 +470,7 @@ export function evaluateClaim(claim, { grade, travelRequests = [] } = {}) {
       nightSet(l).forEach((d) => hotelNights.add(d));
       const limit = LODGING[grade]?.[cat];
       const over = overLimit(base, limit == null ? null : limit * nightsOf(l));
-      if (over > VARIANCE_TOLERANCE) exception(`${n}: lodging ${money(base)} is ${Math.round(over * 100)}% over the ${money(limit * nightsOf(l))} limit (grade ${grade}, city ${cat}).`, 'R-06');
+      if (over > tolerance()) exception(`${n}: lodging ${money(base)} is ${Math.round(over * 100)}% over the ${money(limit * nightsOf(l))} limit (grade ${grade}, city ${cat}).`, 'R-06');
       else if (over > 0) variance(`${n}: lodging ${money(base)} is ${Math.round(over * 100)}% over the ${money(limit * nightsOf(l))} limit (grade ${grade}, city ${cat}).`, 'R-06');
     }
     if (l.type === 'ownstay') nightSet(l).forEach((d) => (ownNights = ownNights.add(d)));
@@ -279,7 +478,7 @@ export function evaluateClaim(claim, { grade, travelRequests = [] } = {}) {
       const days = Math.max(1, Number(l.days) || 1);
       const limit = BOARDING[grade]?.[cat];
       const over = overLimit(base, limit == null ? null : limit * days);
-      if (over > VARIANCE_TOLERANCE) exception(`${n}: boarding ${money(base)} is ${Math.round(over * 100)}% over the ${money(limit * days)} limit.`, 'R-06');
+      if (over > tolerance()) exception(`${n}: boarding ${money(base)} is ${Math.round(over * 100)}% over the ${money(limit * days)} limit.`, 'R-06');
       else if (over > 0) variance(`${n}: boarding ${money(base)} is ${Math.round(over * 100)}% over the ${money(limit * days)} limit.`, 'R-06');
     }
     if (t.needsMode || l.type === 'taxi') {

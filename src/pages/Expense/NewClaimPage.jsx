@@ -11,6 +11,7 @@ import {
   hoursLeft, todayIso, money, daysBetween,
 } from '../../utils/expensePolicy.js';
 import { Field, Input, TextArea, CitySelect, IssueList, ResultPill, Skeleton, useLoad } from './expenseUi.jsx';
+import { FuelSections, emptyFuel, reopenFuel } from './FuelClaimForm.jsx';
 
 const iconProps = { width: 26, height: 26, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.8, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true };
 const PlaneIcon = () => (<svg {...iconProps}><path d="M17.8 19.2 16 11l3.5-3.5a2.1 2.1 0 0 0-3-3L13 8 4.8 6.2 3.4 7.6l6.4 3.4-3.3 3.3-2.8-.4L2.4 15.4l4 1.7 1.7 4 1.5-1.3-.4-2.8L12.5 14l3.4 6.4z" /></svg>);
@@ -183,13 +184,15 @@ export default function NewClaimPage() {
   const [params] = useSearchParams();
   const draftId = params.get('draft');
   const load = useCallback(async () => {
-    const [profile, draft, travel, advances] = await Promise.all([
+    const [profile, draft, travel, advances, rates] = await Promise.all([
       expenseApi.getProfile(),
       draftId ? expenseApi.getClaim(draftId) : Promise.resolve(null),
       expenseApi.listTravel(),
       expenseApi.listAdvances(),
+      expenseApi.petrolRates().catch(() => []),
+      expenseApi.ensurePolicy(),
     ]);
-    return { profile, draft, travel, advances };
+    return { profile, draft, travel, advances, rates };
   }, [draftId]);
   const { data, loading, error } = useLoad(load);
 
@@ -202,10 +205,10 @@ export default function NewClaimPage() {
   );
 }
 
-function ClaimForm({ profile, draft, travel, advances }) {
+function ClaimForm({ profile, draft, travel, advances, rates }) {
   const navigate = useNavigate();
   // No chooser screen: a new claim opens as Outstation Travel; the tabs switch the type.
-  const [claim, setClaim] = useState(() => draft ?? emptyClaim('outstation', profile));
+  const [claim, setClaim] = useState(() => (draft?.kind === 'fuel' ? reopenFuel(draft, profile, rates) : draft ?? emptyClaim('outstation', profile)));
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
   const [showIssues, setShowIssues] = useState(false);
@@ -215,9 +218,12 @@ function ClaimForm({ profile, draft, travel, advances }) {
   const advanceBalance = expenseApi.advanceBalance(advances);
   const grade = profile.grade;
 
-  const check = useMemo(() => (claim ? evaluateClaim(claim, { grade, travelRequests: travel }) : null), [claim, grade, travel]);
+  const check = useMemo(() => (claim ? evaluateClaim(claim, { grade, travelRequests: travel, profile }) : null), [claim, grade, travel, profile]);
   const set = (patch) => setClaim((c) => ({ ...c, ...patch }));
   const choose = (card) => setClaim(emptyClaim(card, profile));
+  // Local Conveyance has two forms: daily local travel, and the monthly fuel claim.
+  const chooseLocal = (kind) => setClaim(kind === 'fuel' ? emptyFuel(profile, rates) : emptyClaim('local', profile));
+  const fuel = claim?.kind === 'fuel';
   const total = claim ? claimTotal(claim, grade) : 0;
   const pay = claim ? netPayable(claim, grade, advanceBalance) : null;
   const left = claim?.card === 'outstation' && claim.returnDate ? hoursLeft(claim.returnDate) : null;
@@ -307,7 +313,21 @@ function ClaimForm({ profile, draft, travel, advances }) {
           })}
         </div>
 
-      {error &&<Alert variant="error">{error}</Alert>}
+      {claim.card === 'local' && (
+        <div role="tablist" aria-label="Local Conveyance form" className="flex flex-wrap gap-1.5">
+          {[['daily', 'Daily local travel'], ['fuel', 'Monthly fuel (petrol proforma)']].map(([key, label]) => {
+            const on = (fuel ? 'fuel' : 'daily') === key;
+            return (
+              <button key={key} type="button" role="tab" aria-selected={on} onClick={() => !on && chooseLocal(key)}
+                className={`rounded-full px-4 py-2 text-theme-sm font-medium transition-all focus:outline-none focus:ring-3 focus:ring-brand-500/15 ${on ? 'bg-brand-500 text-white shadow-theme-xs' : 'bg-white text-gray-600 ring-1 ring-gray-200 hover:bg-gray-50'}`}>
+                {label}
+              </button>
+            );
+          })}
+        </div>
+      )}
+
+      {error && <Alert variant="error">{error}</Alert>}
       {notice && <Alert variant="success">{notice}</Alert>}
 
       {claim && (
@@ -341,6 +361,9 @@ function ClaimForm({ profile, draft, travel, advances }) {
           </div>
 
           <div className="flex min-w-0 flex-col gap-5">
+            {fuel ? (
+              <FuelSections claim={claim} set={set} profile={profile} Section={Section} next={next} />
+            ) : (<>
             <Section step={next()} icon={SECTION_ICONS.route} title={outstation ? 'Trip details' : 'Purpose and date'} hint={active.hint} done={sectionDone.purpose && (!outstation || sectionDone.route)}>
               <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
                 <Field label="Purpose" className="sm:col-span-2">
@@ -431,6 +454,7 @@ function ClaimForm({ profile, draft, travel, advances }) {
                 ))}
               </div>
             </Section>
+            </>)}
           </div>
 
           <div className={`${PANEL} flex flex-col gap-4`}>

@@ -1,5 +1,5 @@
 import { supabase } from '../lib/supabaseClient';
-import { CITIES, TYPES_BY_CARD } from '../utils/expensePolicy.js';
+import { CITIES, typesFor, fuelTotals, applyPolicy } from '../utils/expensePolicy.js';
 
 // Expense module data: claims, advances, travel requests, approvals and payment.
 // Reads go straight to the tables (Row Level Security shows each person only what
@@ -101,10 +101,19 @@ function baseCityOf(subBranch, branch) {
   return find(subBranch) || find(branch) || CITIES.find((c) => String(subBranch || '').toLowerCase().includes(c.name.toLowerCase()))?.name || '';
 }
 
-const withHeads = (claim) => ({
-  ...claim,
-  lines: (claim.lines || []).map((l) => ({ ...l, head: (TYPES_BY_CARD[claim.card] || []).find((t) => t.key === l.type)?.head ?? null })),
-});
+// Adds the account head to each line. A monthly fuel claim sends its day grid as 'fuel' lines,
+// the extra km line and the maintenance lines, so registers and reviewers see every amount.
+const withHeads = (claim) => {
+  const lines = claim.kind === 'fuel' ? fuelTotals(claim).lines : claim.lines || [];
+  const types = typesFor(claim);
+  return { ...claim, lines: lines.map((l) => ({ ...l, head: types.find((t) => t.key === l.type)?.head ?? null })) };
+};
+
+const petrolFromRow = (r) => ({ id: r.id, city: r.city || '', state: r.state, rate: Number(r.rate), rateDate: r.rate_date, source: r.source, updatedAt: r.updated_at });
+const policyFromRow = (r) => ({ version: r.version, effectiveFrom: r.effective_from, params: r.params, note: r.note, updatedByName: r.updated_by_name, createdAt: r.created_at });
+
+// The latest policy version is loaded once and put in place of the built-in values.
+let policyLoad = null;
 
 export const expenseApi = {
   // ---- who am I: grade, base city and roles come from the HR data, nobody types them (R-52) ----
@@ -113,9 +122,59 @@ export const expenseApi = {
     if (!p) throw new Error('No employee profile found for this account.');
     return {
       employeeCode: p.employeeCode, name: p.name, grade: p.grade, rawGrade: p.rawGrade,
-      baseCity: baseCityOf(p.subBranch, p.branch), subBranch: p.subBranch, managerName: p.managerName,
+      baseCity: baseCityOf(p.subBranch, p.branch), subBranch: p.subBranch, branch: p.branch, managerName: p.managerName,
+      department: p.department || '', designation: p.designation || '', vehicle: p.vehicle || null,
       roles: p.roles || [], isAdmin: Boolean(p.isAdmin), hasReports: Boolean(p.hasReports),
+      policyAdmin: Boolean(p.policyAdmin || p.isAdmin),
     };
+  },
+
+  // ---- policy and setup (HR) ----
+  // Loads the latest policy version once and applies it. Before the migration runs, the built-in values stay.
+  ensurePolicy(force = false) {
+    if (!policyLoad || force) {
+      policyLoad = supabase.from('expense_policy').select('*').order('version', { ascending: false }).limit(1).maybeSingle()
+        .then(({ data, error }) => {
+          if (error || !data) return null;
+          applyPolicy(data.params);
+          return policyFromRow(data);
+        })
+        .catch(() => null);
+    }
+    return policyLoad;
+  },
+  async policyVersions() {
+    const { data, error } = await supabase.from('expense_policy').select('*').order('version', { ascending: false });
+    fail(error);
+    return (data || []).map(policyFromRow);
+  },
+  async savePolicy(params, effectiveFrom, note) {
+    const row = await rpc('expense_policy_save', { p_params: params, p_effective: effectiveFrom, p_note: note || null });
+    await this.ensurePolicy(true);
+    return policyFromRow(row);
+  },
+  async petrolRates() {
+    const { data, error } = await supabase.from('expense_petrol_rate').select('*').order('state').order('city');
+    fail(error);
+    return (data || []).map(petrolFromRow);
+  },
+  async savePetrolRate(row) {
+    return petrolFromRow(await rpc('expense_petrol_save', { p: row }));
+  },
+  async deletePetrolRate(id) {
+    await rpc('expense_petrol_delete', { p_id: id });
+  },
+  async importPetrolRates(rows, source) {
+    return rpc('expense_petrol_import', { p_rows: rows, p_source: source || null });
+  },
+  async policyEmployees() {
+    return (await rpc('expense_policy_employees')) || [];
+  },
+  async saveVehicle(employeeCode, vehicle) {
+    await rpc('expense_vehicle_save', { p: { employeeCode, vehicle } });
+  },
+  async roleHolders() {
+    return (await rpc('expense_policy_role_holders')) || [];
   },
 
   // ---- claims ----

@@ -11,7 +11,7 @@ import { expenseApi } from '../../api/expenseApi.js';
 import { money, TYPES_BY_CARD } from '../../utils/expensePolicy.js';
 import { TABLE, TABLE_HEAD, TH, TABLE_ROW, TD, TD_PRIMARY } from '../../components/common/tableStyles.js';
 import { Pills, ResultPill, Skeleton, fmtDate, fmtDateTime, useLoad } from './expenseUi.jsx';
-import { ClaimBody, CARD_LABEL } from './MyClaimsPage.jsx';
+import { ClaimBody, claimTypeLabel } from './MyClaimsPage.jsx';
 import { REVIEW_ROLES } from './useExpenseAccess.js';
 import {
   ACCOUNT_HEADS, daysWaiting, downloadCsv, findDuplicates, monthLabel, monthOf, spendByHead, stageName, toPay,
@@ -26,7 +26,7 @@ const STAGES = [
   { key: 'Pay', label: 'Payment', match: (s) => s === 'Payment' },
 ];
 const LATE_DAYS = 3;
-const typeLabel = (card, key) => (TYPES_BY_CARD[card] ?? []).find((t) => t.key === key)?.label ?? key;
+const typeLabel = (card, key) => ((TYPES_BY_CARD[card] ?? []).find((t) => t.key === key) ?? TYPES_BY_CARD.fuel.find((t) => t.key === key))?.label ?? key;
 
 function Th({ children, right }) {
   return <th className={`${TH} ${right ? 'text-right' : ''}`}>{children}</th>;
@@ -86,7 +86,7 @@ function PaymentFile({ claims, onOpen }) {
     { label: 'Employee code', value: (c) => c.employeeCode },
     { label: 'Employee name', value: (c) => c.employeeName },
     { label: 'Claim number', value: (c) => c.number },
-    { label: 'Claim type', value: (c) => CARD_LABEL[c.card] },
+    { label: 'Claim type', value: (c) => claimTypeLabel(c) },
     { label: 'Approved by Accounts Level 2 on', value: (c) => fmtDate(approvedOn(c)) },
     { label: 'Claim total (Rs)', value: (c) => c.total.toFixed(2) },
     { label: 'Paid by company (Rs)', value: (c) => (c.ticketPaid + c.hotelPaid).toFixed(2) },
@@ -302,7 +302,7 @@ export default function ReviewDeskPage() {
           {tab === 'dups' && <Duplicates claims={claims} onOpen={setOpen} />}
         </>
       )}
-      <Modal open={Boolean(open)} size="wide" title={open ? `${open.number} · ${open.employeeName}` : ''} subtitle={open ? `${CARD_LABEL[open.card]} · ${stageName(open)}` : ''} onClose={() => setOpen(null)}>
+      <Modal open={Boolean(open)} size="wide" title={open ? `${open.number} · ${open.employeeName}` : ''} subtitle={open ? `${claimTypeLabel(open)} · ${stageName(open)}` : ''} onClose={() => setOpen(null)}>
         {open && (
           <div className="flex flex-col gap-5">
             <div className="flex flex-wrap items-center gap-2"><StatusChip status={open.status} />{open.result && <ResultPill result={open.result} />}{open.cycle > 1 && <span className="text-theme-xs text-gray-500">Cycle {open.cycle}</span>}</div>

@@ -150,12 +150,17 @@ export const EXPENSE_PAGES = [
   { key: 'expenseDesk', label: 'Review Desk', path: 'expense/desk', implemented: true, need: 'review' },
   { key: 'expenseAllClaims', label: 'All Claims', path: 'expense/all-claims', implemented: true, need: 'admin' },
   { key: 'expenseTeams', label: 'Approval Teams', path: 'expense/teams', implemented: true, need: 'admin' },
+  { key: 'expensePolicy', label: 'Policy and Setup', path: 'expense/policy', implemented: true, need: 'policy' },
 ];
 
-// rights: { isSuperAdmin, reviewer } from useExpenseAccess().
-export function withExpensePages(navItems, { isSuperAdmin = false, reviewer = false } = {}) {
+// rights: { isSuperAdmin, reviewer, policyAdmin } from useExpenseAccess().
+// 'policy' pages are for the HR team, the HR Head and the Super Admin.
+export function withExpensePages(navItems, { isSuperAdmin = false, reviewer = false, policyAdmin = false } = {}) {
   const children = EXPENSE_PAGES.filter((page) =>
-    page.need === 'all' ? true : page.need === 'review' ? isSuperAdmin || reviewer : isSuperAdmin
+    page.need === 'all' ? true
+      : page.need === 'review' ? isSuperAdmin || reviewer
+        : page.need === 'policy' ? isSuperAdmin || policyAdmin
+          : isSuperAdmin
   );
   return navItems.map((item) => (item.key === 'expense' ? { ...item, children } : item));
 }

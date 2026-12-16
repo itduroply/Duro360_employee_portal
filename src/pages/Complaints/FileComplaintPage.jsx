@@ -17,6 +17,7 @@ import { addressGroups, addressesForPrint } from './DealerAddresses.jsx';
 import LeadPicker from './LeadPicker.jsx';
 import { useComplaintNatures } from './useComplaintNatures.js';
 import { DecisionForm, canDecide, describeEdit } from './ComplaintApprovalsPanel.jsx';
+import { toFormData } from 'axios';
 
 // The complaint should close within 30 days of its date.
 export const CLOSE_WITHIN_DAYS = 30;
@@ -434,9 +435,6 @@ function fileSize(bytes) {
   return bytes >= 1048576 ? `${(bytes / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`;
 }
 
-// One upload, as a compact tile: icon, label and hint, an Upload button, and the chosen files
-// as small chips below. Files can also be dropped on the tile. `multiple` tiles keep adding
-// files; single tiles replace. The size and count checks are the same as before.
 export function FileDrop({ id, label, title, hint, accept, multiple = false, maxFiles, files, onChange, error, onReject, readOnly = false, urls, maxBytes = MAX_FILE_BYTES, icon }) {
   const inputRef = useRef(null);
   const [isOver, setIsOver] = useState(false);
@@ -448,6 +446,7 @@ export function FileDrop({ id, label, title, hint, accept, multiple = false, max
       onReject(`${tooBig.name} is larger than ${Math.round(maxBytes / (1024 * 1024))} MB.`);
       return;
     }
+  
     if (multiple && maxFiles && files.length + picked.length > maxFiles) {
       onReject(`You can attach only ${maxFiles} files. Remove one to add another.`);
       return;

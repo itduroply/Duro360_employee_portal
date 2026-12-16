@@ -6,7 +6,7 @@ import Button from '../../components/common/Button.jsx';
 import Modal from '../../components/common/Modal.jsx';
 import { expenseApi } from '../../api/expenseApi.js';
 import Select from '../../components/common/Select.jsx';
-import { evaluateClaim, money, TYPES_BY_CARD, lineAmount, dailyAllowance, PAYMENT_MODES, todayIso } from '../../utils/expensePolicy.js';
+import { evaluateClaim, money, typesFor, lineAmount, dailyAllowance, PAYMENT_MODES, todayIso } from '../../utils/expensePolicy.js';
 import { TABLE_WRAPPER, TABLE, TABLE_HEAD, TH, TABLE_ROW, TD, TD_PRIMARY } from '../../components/common/tableStyles.js';
 import { ApprovalTimeline, Fact, Field, Input, IssueList, ResultPill, SectionTitle, Skeleton, TextArea, fmtDate, fmtDateTime, useLoad } from './expenseUi.jsx';
 import { ClaimBody, CARD_LABEL } from './MyClaimsPage.jsx';
@@ -205,7 +205,7 @@ function ReviewModal({ item, onClose, onDone }) {
                         <p className="mt-2 text-theme-xs font-semibold uppercase tracking-wider text-gray-400">Expense lines ({lineTicks.filter(Boolean).length} of {nLines})</p>
                         {record.lines.map((l, i) => (
                           <Tick key={i} checked={Boolean(lineTicks[i])} onChange={(v) => setLineTicks((x) => { const n = [...x]; n[i] = v; return n; })}>
-                            {(TYPES_BY_CARD[record.card] ?? []).find((t) => t.key === l.type)?.label ?? l.type} · {money(lineAmount(l, record.grade))}
+                            {typesFor(record).find((t) => t.key === l.type)?.label ?? l.type} · {money(lineAmount(l, record.grade))}
                           </Tick>
                         ))}
                       </>

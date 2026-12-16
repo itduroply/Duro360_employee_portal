@@ -67,7 +67,7 @@ export default function AdminLayout() {
     : vcPermissions;
   const navItems = withExpensePages(
     withVisitingCardPages(withComplaintPages(getSidebarForRole('ADMIN', { permissions: expensePermissions, simulatorEnabled }), rights), vcRights),
-    { isSuperAdmin: false, reviewer: Boolean(expenseAccess?.reviewer) },
+    { isSuperAdmin: false, reviewer: Boolean(expenseAccess?.reviewer), policyAdmin: Boolean(expenseAccess?.policyAdmin) },
   );
 
   return (

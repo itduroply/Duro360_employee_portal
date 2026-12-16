@@ -6,11 +6,14 @@ import Alert from '../../components/common/Alert.jsx';
 import Button from '../../components/common/Button.jsx';
 import Modal from '../../components/common/Modal.jsx';
 import { expenseApi } from '../../api/expenseApi.js';
-import { money, TYPES_BY_CARD, lineAmount, dailyAllowance } from '../../utils/expensePolicy.js';
+import { money, typesFor, lineAmount, dailyAllowance } from '../../utils/expensePolicy.js';
 import { TABLE_WRAPPER, TABLE, TABLE_HEAD, TH, TABLE_ROW, TD, TD_PRIMARY } from '../../components/common/tableStyles.js';
 import { ApprovalStepper, Fact, ResultPill, SectionTitle, Skeleton, fmtDate, fmtDateTime, useLoad } from './expenseUi.jsx';
 
 export const CARD_LABEL = { outstation: 'Outstation Travel', local: 'Local Conveyance', other: 'Other Expenses' };
+// Claim type with the sub-type: a monthly fuel claim is Local Conveyance · Monthly fuel.
+export const claimTypeLabel = (c) => (c?.kind === 'fuel' ? 'Local Conveyance · Monthly fuel' : CARD_LABEL[c?.card] ?? '');
+const monthName = (ym) => (ym ? new Date(`${ym}-01T00:00:00Z`).toLocaleDateString('en-IN', { month: 'long', year: 'numeric', timeZone: 'UTC' }) : '—');
 const FILTERS = [
   { key: 'all', label: 'All', match: () => true },
   { key: 'Draft', label: 'Drafts', match: (c) => c.status === 'Draft' },
@@ -54,7 +57,8 @@ function StatusBanner({ claim }) {
 
 export function ClaimBody({ claim }) {
   const grade = claim.grade;
-  const types = TYPES_BY_CARD[claim.card] ?? [];
+  const types = typesFor(claim);
+  const fuel = claim.kind === 'fuel';
   const da = dailyAllowance(claim, grade);
   return (
     <div className="flex flex-col gap-6">
@@ -65,13 +69,19 @@ export function ClaimBody({ claim }) {
         </div>
       )}
       <div className="grid gap-4 rounded-2xl bg-gray-50 p-4 sm:grid-cols-3">
-        <Fact label="Claim type">{CARD_LABEL[claim.card]}</Fact>
+        <Fact label="Claim type">{claimTypeLabel(claim)}</Fact>
         {claim.employeeName && <Fact label="Employee">{claim.employeeName} · {grade}</Fact>}
         {claim.card === 'outstation' ? (
           <>
             <Fact label="Trip">{claim.fromCity} to {claim.toCity}</Fact>
             <Fact label="Dates">{fmtDate(claim.departDate)} – {fmtDate(claim.returnDate)}</Fact>
             <Fact label="Travel">{claim.mode === 'train' ? `Train, ${claim.trainClass}` : claim.mode}</Fact>
+          </>
+        ) : fuel ? (
+          <>
+            <Fact label="Month">{monthName(claim.month)}</Fact>
+            <Fact label="Vehicle">{claim.vehicleType === '4W' ? 'Four-wheeler' : 'Two-wheeler'}{claim.fuelContext?.vehicle?.regNo ? ` · ${claim.fuelContext.vehicle.regNo}` : ''}</Fact>
+            <Fact label="Petrol rate">{claim.petrolRate?.rate ? `Rs ${Number(claim.petrolRate.rate).toFixed(2)} a litre · ${claim.petrolRate.label}` : '—'}</Fact>
           </>
         ) : (
           <Fact label="Claim date">{fmtDate(claim.claimDate)}</Fact>
@@ -192,7 +202,7 @@ export default function MyClaimsPage() {
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0">
                     <p className="text-theme-sm font-semibold text-brand-600">{c.number || 'Draft'}</p>
-                    <p className="text-theme-xs text-gray-500">{CARD_LABEL[c.card]} · {fmtDate(c.submittedAt || c.createdAt)}</p>
+                    <p className="text-theme-xs text-gray-500">{claimTypeLabel(c)} · {fmtDate(c.submittedAt || c.createdAt)}</p>
                   </div>
                   <p className="shrink-0 text-theme-sm font-semibold tabular-nums text-gray-800">{money(c.total)}</p>
                 </div>
@@ -216,7 +226,7 @@ export default function MyClaimsPage() {
                 {shown.map((c) => (
                   <tr key={c.id} className={`${TABLE_ROW} cursor-pointer`} onClick={() => setOpenId(c.id)}>
                     <td className={`${TD} ${TD_PRIMARY} whitespace-nowrap text-brand-600`}>{c.number || 'Draft'}</td>
-                    <td className={TD}>{CARD_LABEL[c.card]}</td>
+                    <td className={TD}>{claimTypeLabel(c)}</td>
                     <td className={TD}><span className="block max-w-[260px] truncate" title={c.purpose}>{c.purpose || '—'}</span></td>
                     <td className={`${TD} whitespace-nowrap`}>{fmtDate(c.submittedAt || c.createdAt)}</td>
                     <td className={`${TD} whitespace-nowrap text-right font-semibold tabular-nums text-gray-800`}>{money(c.total)}</td>
@@ -230,7 +240,7 @@ export default function MyClaimsPage() {
         </>)}
       </div>
 
-      <Modal open={Boolean(open)} size="xl" title={open ? open.number || 'Draft claim' : ''} subtitle={open ? CARD_LABEL[open.card] : ''} onClose={() => setOpenId(null)}
+      <Modal open={Boolean(open)} size="xl" title={open ? open.number || 'Draft claim' : ''} subtitle={open ? claimTypeLabel(open) : ''} onClose={() => setOpenId(null)}
         footer={open && (open.status === 'Draft' || open.status === 'Returned') ? (
           <div className="flex justify-end gap-2">
             {open.status === 'Draft' && <Button variant="secondary" isLoading={busy} onClick={() => removeDraft(open.id)}>Delete draft</Button>}

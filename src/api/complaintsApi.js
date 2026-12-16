@@ -104,19 +104,20 @@ export const complaintsApi = {
   // One page of history, newest first, plus the total for the pager.
   // `statuses` keeps only those statuses; `search` matches the complaint
   // number, dealer name, dealer code or invoice number.
-  async list({ page, pageSize, statuses, search }) {
+  // `all` (the Super Admin) lists every complaint, not only the ones this person filed.
+  async list({ page, pageSize, statuses, search, all = false }) {
     const from = (page - 1) * pageSize;
-    // Complaint History shows only the complaints this person filed.
-    const me = await currentUserId();
+    // Complaint History shows only the complaints this person filed, unless `all` is set.
+    const me = all ? null : await currentUserId();
     // Commas and brackets would break the filter text, so they are dropped.
     const term = String(search ?? '').replace(/[,()*%\\]/g, ' ').trim();
     const run = (columns) => {
       let query = supabase
         .from('complaints')
         .select(columns, { count: 'exact' })
-        .eq('filed_by', me)
         .order('created_at', { ascending: false })
         .range(from, from + pageSize - 1);
+      if (me) query = query.eq('filed_by', me);
       if (statuses?.length) query = query.in('status', statuses);
       if (term) {
         query = query.or(
@@ -133,11 +134,15 @@ export const complaintsApi = {
   },
 
   // Status counts for the page header strip.
-  async counts() {
+  // `all` counts every complaint (the Super Admin); otherwise only this person's.
+  async counts({ all = false } = {}) {
     const statuses = COMPLAINT_STATUSES;
-    const me = await currentUserId();
+    const me = all ? null : await currentUserId();
     const results = await Promise.all(
-      statuses.map((s) => supabase.from('complaints').select('id', { count: 'exact', head: true }).eq('status', s).eq('filed_by', me))
+      statuses.map((s) => {
+        const query = supabase.from('complaints').select('id', { count: 'exact', head: true }).eq('status', s);
+        return me ? query.eq('filed_by', me) : query;
+      })
     );
     results.forEach((r) => fail(r.error));
     return Object.fromEntries(statuses.map((s, i) => [s, results[i].count ?? 0]));

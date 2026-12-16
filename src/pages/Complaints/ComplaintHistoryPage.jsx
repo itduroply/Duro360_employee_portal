@@ -131,9 +131,11 @@ function ComplaintHistory() {
     setIsLoading(true);
     try {
       const statuses = FILTERS.find((f) => f.key === filter)?.statuses ?? [];
+      // The Super Admin sees every complaint; everyone else sees only their own.
+      const all = rights.isSuperAdmin;
       const [list, statusCounts] = await Promise.all([
-        complaintsApi.list({ page, pageSize: PAGE_SIZE, statuses, search }),
-        complaintsApi.counts(),
+        complaintsApi.list({ page, pageSize: PAGE_SIZE, statuses, search, all }),
+        complaintsApi.counts({ all }),
       ]);
       setRows(list.rows);
       setTotal(list.total);
@@ -144,7 +146,7 @@ function ComplaintHistory() {
     } finally {
       setIsLoading(false);
     }
-  }, [page, filter, search]);
+  }, [page, filter, search, rights.isSuperAdmin]);
 
   useEffect(() => {
     load();

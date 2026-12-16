@@ -46,6 +46,7 @@ const ApprovalsPage = lazy(() => import('../pages/Expense/ApprovalsPage.jsx'));
 const ExpenseAllClaimsPage = lazy(() => import('../pages/Expense/AllClaimsPage.jsx'));
 const ExpenseTeamsPage = lazy(() => import('../pages/Expense/ApprovalTeamsPage.jsx'));
 const ExpenseReviewDeskPage = lazy(() => import('../pages/Expense/ReviewDeskPage.jsx'));
+const ExpensePolicyPage = lazy(() => import('../pages/Expense/PolicySetupPage.jsx'));
 const NewVisitingCardPage = lazy(() => import('../pages/VisitingCard/NewRequisitionPage.jsx'));
 const MyVisitingCardsPage = lazy(() => import('../pages/VisitingCard/MyRequisitionsPage.jsx'));
 const VcApprovalsPage = lazy(() => import('../pages/VisitingCard/VcApprovalsPage.jsx'));
@@ -93,6 +94,8 @@ function moduleRoutes() {
     // Super Admin only. Each page checks the right itself and the database checks it again.
     <Route key="expense-all-claims" path="expense/all-claims" element={<ExpenseAllClaimsPage />} />,
     <Route key="expense-teams" path="expense/teams" element={<ExpenseTeamsPage />} />,
+    // HR team, HR Head and Super Admin: policy values, employees' vehicles, petrol rates, routing.
+    <Route key="expense-policy" path="expense/policy" element={<ExpensePolicyPage />} />,
     // Visiting Card: one page per submenu item; "visiting-card" alone opens New Requisition.
     <Route key="visiting-card" path="visiting-card" element={<Navigate to="new" replace />} />,
     <Route key="visiting-card-new" path="visiting-card/new" element={<NewVisitingCardPage />} />,
