@@ -20,7 +20,7 @@ const blank = (base) => ({ fromCity: base, toCity: '', startDate: '', endDate: '
 
 export default function TravelRequestsPage() {
   const load = useCallback(async () => ({ profile: await expenseApi.getProfile(), items: await expenseApi.listTravel() }), []);
-  const { data, loading, error: loadError, reload } = useLoad(load);
+  const { data, loading, error: loadError, reload } = useLoad(load, true, { live: true });
   const profile = data?.profile ?? { baseCity: '' };
   const items = data?.items ?? [];
   const [form, setForm] = useState(() => blank(''));

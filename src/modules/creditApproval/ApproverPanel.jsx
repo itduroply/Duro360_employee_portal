@@ -10,7 +10,7 @@ import { AttachmentPicker, NoteBadge, QueryThread, Req, RequestDetails, StatusPi
 
 // The inbox loads again when the database pings that a request changed. This
 // slow timer is only a safety net in case the live channel drops.
-const REFRESH_MS = 300000;
+const REFRESH_MS = 60000;
 
 const ACTIONS = {
   approve: { label: 'Approve', field: 'remark', prompt: 'Remark', hint: 'A remark is needed to approve.', variant: 'primary' },
@@ -135,7 +135,7 @@ function ReviewActions({ request, onDone }) {
 }
 
 function Inbox() {
-  const { data, error, loading, reload } = useList(creditApi.getApproverRequisitions, REFRESH_MS, ['credit:approvers']);
+  const { data, error, loading, reload } = useList(creditApi.getApproverRequisitions, REFRESH_MS, ['credit']);
   const [selected, setSelected] = useState(null);
   const [notice, setNotice] = useState('');
 
@@ -218,10 +218,10 @@ function RequestWindow({ request, onClose, onDone }) {
 }
 
 function History() {
-  const { data, error, loading } = useList(creditApi.getApproverActionHistory);
+  const { data, error, loading } = useList(creditApi.getApproverActionHistory, REFRESH_MS, ['credit']);
   // Requests still waiting on this approver are listed here as Pending, so the
   // history shows the whole picture, not only what has been decided.
-  const inbox = useList(creditApi.getApproverRequisitions, REFRESH_MS, ['credit:approvers']);
+  const inbox = useList(creditApi.getApproverRequisitions, REFRESH_MS, ['credit']);
   const [selected, setSelected] = useState(null);
   const [notice, setNotice] = useState('');
   const rows = useMemo(() => {

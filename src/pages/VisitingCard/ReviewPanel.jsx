@@ -8,6 +8,7 @@ import TextInput from '../../components/common/TextInput.jsx';
 import { TextArea } from '../Expense/expenseUi.jsx';
 import { visitingCardApi } from '../../api/visitingCardApi.js';
 import { RequisitionDetails, VcStatusChip, fmtDate, fmtDateTime } from './visitingCardUi.jsx';
+import { useLiveRefresh } from '../../lib/liveRefresh.js';
 
 // One screen for both approvers. `mode` is 'manager' (approve or reject) or
 // 'admin' (mark completed or reject). Pending items come first; History holds
@@ -56,6 +57,9 @@ export default function ReviewPanel({ mode, onChanged }) {
   useEffect(() => {
     load();
   }, [load]);
+
+  // A new requisition shows without a page refresh.
+  useLiveRefresh('vc', load);
 
   const waiting = mode === 'manager' ? 'PENDING_MANAGER' : 'PENDING_ADMIN';
   const pending = rows.filter((r) => r.status === waiting);

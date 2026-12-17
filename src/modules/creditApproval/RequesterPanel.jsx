@@ -3,7 +3,6 @@ import Alert from '../../components/common/Alert.jsx';
 import Button from '../../components/common/Button.jsx';
 import Modal from '../../components/common/Modal.jsx';
 import DataTable from '../../components/ModulePage/DataTable.jsx';
-import { useAuth } from '../../context/AuthContext.jsx';
 import { creditApi } from './api/creditApi.js';
 import { formatDateTime, rupees, shortId } from './lib/format.js';
 import { NoteBadge, QueryThread, RequestDetails, StatusPill, TypePill, useList } from './components.jsx';
@@ -39,8 +38,7 @@ function EditButton({ request, onEdit }) {
 }
 
 export default function RequesterPanel({ tab, onTab }) {
-  const { user } = useAuth();
-  const { data, error, loading, reload } = useList(creditApi.getRequesterRequisitions, 0, user?.id ? [`credit:user:${user.id}`] : []);
+  const { data, error, loading, reload } = useList(creditApi.getRequesterRequisitions, 60000, ['credit']);
   const [notice, setNotice] = useState('');
   const [selected, setSelected] = useState(null);
   // The request being edited. While it is set, the form replaces the table.

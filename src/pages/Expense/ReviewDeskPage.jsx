@@ -261,7 +261,7 @@ export default function ReviewDeskPage() {
     const allowed = profile.isAdmin || profile.roles.some((r) => REVIEW_ROLES.includes(r));
     return { allowed, claims: allowed ? await expenseApi.reviewClaims() : [] };
   }, []);
-  const { data, loading, error } = useLoad(load);
+  const { data, loading, error } = useLoad(load, true, { live: true });
   const [tab, setTab] = useState('pipeline');
   const [open, setOpen] = useState(null);
   const claims = data?.claims ?? [];

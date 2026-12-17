@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { useLiveRefresh } from '../../lib/liveRefresh.js';
 import { LABEL, INPUT, INPUT_OK, INPUT_ERROR } from '../../components/common/formStyles.js';
 import Select from '../../components/common/Select.jsx';
 import { CITIES } from '../../utils/expensePolicy.js';
@@ -90,17 +91,21 @@ export const fmtDate = (iso) => (iso ? new Date(iso).toLocaleDateString('en-IN',
 export const fmtDateTime = (iso) => (iso ? new Date(iso).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) : '');
 
 // Loads data once and again on demand. `fn` should be stable (wrap it in useCallback).
-export function useLoad(fn, enabled = true) {
+// With `live`, the data loads again quietly when an expense record changes
+// (see src/lib/liveRefresh.js).
+export function useLoad(fn, enabled = true, { live = false } = {}) {
   const [state, setState] = useState({ data: null, loading: enabled, error: '' });
-  const reload = useCallback(async () => {
-    setState((s) => ({ ...s, loading: true, error: '' }));
+  const reload = useCallback(async (quiet = false) => {
+    if (!quiet) setState((s) => ({ ...s, loading: true, error: '' }));
     try {
       setState({ data: await fn(), loading: false, error: '' });
     } catch (e) {
-      setState({ data: null, loading: false, error: e.message });
+      // A quiet reload that fails keeps what is on screen.
+      if (!quiet) setState({ data: null, loading: false, error: e.message });
     }
   }, [fn]);
   useEffect(() => { if (enabled) reload(); }, [enabled, reload]);
+  useLiveRefresh('expense', () => reload(true), { enabled: enabled && live });
   return { ...state, reload };
 }
 

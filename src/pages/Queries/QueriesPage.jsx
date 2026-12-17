@@ -6,6 +6,7 @@ import Alert from '../../components/common/Alert.jsx';
 import { SearchIcon } from '../../components/common/icons.jsx';
 import { queriesApi } from '../../api/queriesApi';
 import { formatCount } from '../../utils/format.js';
+import { useLiveRefresh } from '../../lib/liveRefresh.js';
 import { ChatComposer, ChatMessages, formatStamp } from '../../components/Queries/QueryChat.jsx';
 
 const TABS = ['Open', 'In Progress', 'Resolved', 'Closed'];
@@ -233,9 +234,10 @@ export default function QueriesPage() {
 
   useEffect(() => {
     reload();
-    const timer = setInterval(reload, REFRESH_MS);
-    return () => clearInterval(timer);
   }, [reload]);
+
+  // A new query or reply shows without a page refresh.
+  useLiveRefresh('queries', reload, { intervalMs: REFRESH_MS });
 
   const has = queries.length > 0;
   const count = (status) => (has ? formatCount(queries.filter((x) => x.status === status).length) : undefined);

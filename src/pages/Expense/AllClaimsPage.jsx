@@ -46,7 +46,7 @@ function ClaimDetail({ id }) {
 
 export default function AllClaimsPage() {
   const fetchAll = useCallback(() => expenseApi.adminClaims(), []);
-  const { data, loading, error } = useLoad(fetchAll);
+  const { data, loading, error } = useLoad(fetchAll, true, { live: true });
   const [open, setOpen] = useState(null);
   const rows = useMemo(() => data ?? [], [data]);
   const count = (tab) => rows.filter((c) => matchTab(c, tab)).length;

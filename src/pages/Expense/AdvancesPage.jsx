@@ -11,7 +11,7 @@ import Modal from '../../components/common/Modal.jsx';
 
 export default function AdvancesPage() {
   const fetchAdvances = useCallback(() => expenseApi.listAdvances(), []);
-  const { data, loading, error: loadError, reload } = useLoad(fetchAdvances);
+  const { data, loading, error: loadError, reload } = useLoad(fetchAdvances, true, { live: true });
   const advances = data ?? [];
   const [form, setForm] = useState({ amount: '', purpose: '' });
   const [errors, setErrors] = useState({});

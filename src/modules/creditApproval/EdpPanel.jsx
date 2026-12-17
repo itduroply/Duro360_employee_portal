@@ -136,7 +136,7 @@ function ExpandButton({ onClick }) {
 // timeline from sent to close.
 function Detail({ request }) {
   const loader = useCallback(() => creditApi.getEdpRequisitionThread(request.id), [request.id]);
-  const { data, error, loading } = useList(loader);
+  const { data, error, loading } = useList(loader, 60000, ['credit']);
 
   if (error) return <Alert variant="error">{error}</Alert>;
   if (loading || !data) return <p className="text-theme-sm text-gray-500">Loading…</p>;
@@ -226,7 +226,7 @@ function useValidUpTo(rows) {
 
 // EDP sees every request. It cannot change one, except to close it after approval.
 export default function EdpPanel() {
-  const { data, error, loading, reload } = useList(creditApi.getEdpRequisitions, 0, ['credit:edp']);
+  const { data, error, loading, reload } = useList(creditApi.getEdpRequisitions, 60000, ['credit']);
   const [selected, setSelected] = useState(null);
   const [notice, setNotice] = useState('');
 

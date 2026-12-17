@@ -11,6 +11,7 @@ import { PeriphChips, PersonCell, StatusPill, StepBar, useToasts } from './ui.js
 import RequisitionForm from './RequisitionForm.jsx';
 import RequisitionDetail from './RequisitionDetail.jsx';
 import ItHeadsModal from './ItHeadsModal.jsx';
+import { useLiveRefresh } from '../../lib/liveRefresh.js';
 
 const TAB_MINE = 'My Requisitions';
 const TAB_PENDING = 'Pending Approvals';
@@ -62,8 +63,9 @@ export default function ItPeripheralsPage() {
 
   const refreshAccess = useCallback(() => loadAccess().then(setAccess).catch(() => {}), []);
 
-  const loadRows = useCallback(async () => {
-    setListState({ loading: true, error: '' });
+  // `quiet` reloads without the loading state, and keeps the list if it fails.
+  const loadRows = useCallback(async (quiet = false) => {
+    if (!quiet) setListState({ loading: true, error: '' });
     try {
       const scope = SCOPE[tab];
       const [tabRows, mineRows] = await Promise.all([listRequisitions(scope), scope === 'mine' ? null : listRequisitions('mine')]);
@@ -71,7 +73,7 @@ export default function ItPeripheralsPage() {
       setMine(mineRows ?? tabRows);
       setListState({ loading: false, error: '' });
     } catch (err) {
-      setListState({ loading: false, error: err.message });
+      if (!quiet) setListState({ loading: false, error: err.message });
     }
   }, [tab]);
 
@@ -80,6 +82,9 @@ export default function ItPeripheralsPage() {
     // Reload when the tab changes or on return to the list.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tab, view.mode, Boolean(access)]);
+
+  // A new or changed requisition shows without a page refresh. The pending count is read again too.
+  useLiveRefresh('itr', () => { loadRows(true); refreshAccess(); }, { enabled: Boolean(access) && view.mode === 'list' });
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();

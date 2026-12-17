@@ -13,6 +13,7 @@ import { formatCount, formatDate } from '../../utils/format.js';
 import { TABLE_WRAPPER, TABLE, TABLE_HEAD, TH, TABLE_ROW, TD, TD_PRIMARY, TABLE_EMPTY, CHIP_LIGHT, CHIP_NEUTRAL } from '../../components/common/tableStyles.js';
 import { ComplaintDetails, DecisionForm, StageTag, canDecide } from './ComplaintApprovalsPanel.jsx';
 import ComplaintGate, { useComplaintRights } from './ComplaintGate.jsx';
+import { useLiveRefresh } from '../../lib/liveRefresh.js';
 
 
 const PAGE_SIZE = 10;
@@ -127,8 +128,9 @@ function ComplaintHistory() {
     return () => clearTimeout(timer);
   }, [searchText]);
 
-  const load = useCallback(async () => {
-    setIsLoading(true);
+  // `quiet` is a live reload: no loading state, and the list stays if it fails.
+  const load = useCallback(async (quiet = false) => {
+    if (!quiet) setIsLoading(true);
     try {
       const statuses = FILTERS.find((f) => f.key === filter)?.statuses ?? [];
       // The Super Admin sees every complaint; everyone else sees only their own.
@@ -142,7 +144,7 @@ function ComplaintHistory() {
       setCounts(statusCounts);
       setError('');
     } catch (err) {
-      setError(err.message || 'Could not load complaints.');
+      if (!quiet) setError(err.message || 'Could not load complaints.');
     } finally {
       setIsLoading(false);
     }
@@ -151,6 +153,9 @@ function ComplaintHistory() {
   useEffect(() => {
     load();
   }, [load]);
+
+  // A status change on a complaint shows without a page refresh.
+  useLiveRefresh('complaints', () => load(true));
 
   const countOf = (key) => {
     if (!counts) return undefined;

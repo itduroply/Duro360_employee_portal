@@ -981,11 +981,11 @@ const STAGE_LABEL = { COORDINATOR: 'Complaint Coordinator', ACCOUNTS: 'Accounts 
 export default function ComplaintApprovalsPanel({ onChanged }) {
   const { access, rights } = useComplaintRights();
   const canSeeClosed = rights.isSuperAdmin || Boolean(access?.isAccounts || access?.isCoordinator);
-  const inbox = useList(complaintsApi.approvalInbox, REFRESH_MS);
-  const history = useList(complaintsApi.approvalHistory);
-  const closed = useList(loadClosed);
+  const inbox = useList(complaintsApi.approvalInbox, REFRESH_MS, ['complaints']);
+  const history = useList(complaintsApi.approvalHistory, REFRESH_MS, ['complaints']);
+  const closed = useList(loadClosed, REFRESH_MS, ['complaints']);
   const isCoordinator = Boolean(access?.isCoordinator);
-  const withManager = useList(loadWithManager, isCoordinator ? REFRESH_MS : 0);
+  const withManager = useList(loadWithManager, isCoordinator ? REFRESH_MS : 0, isCoordinator ? ['complaints'] : []);
   const [selected, setSelected] = useState(null);
   // A complaint opened from "My decisions", read on its own so the approver can see it and edit their comment.
   const [viewId, setViewId] = useState(null);

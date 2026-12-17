@@ -125,7 +125,7 @@ export default function MyClaimsPage() {
   const navigate = useNavigate();
   const location = useLocation();
   const fetchClaims = useCallback(() => expenseApi.listClaims(), []);
-  const { data: claims = [], loading, error, reload } = useLoad(fetchClaims);
+  const { data: claims = [], loading, error, reload } = useLoad(fetchClaims, true, { live: true });
   const [filter, setFilter] = useState('all');
   const [search, setSearch] = useState('');
   const [openId, setOpenId] = useState(null);

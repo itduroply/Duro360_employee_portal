@@ -266,10 +266,10 @@ function DoneList({ rows, loading, error }) {
 
 export default function ApprovalsPage() {
   const fetchInbox = useCallback(() => expenseApi.inbox(), []);
-  const { data, loading, error, reload } = useLoad(fetchInbox);
+  const { data, loading, error, reload } = useLoad(fetchInbox, true, { live: true });
   const [tab, setTab] = useState('decide');
   const fetchDone = useCallback(async () => expenseApi.doneByMe((await expenseApi.getProfile()).employeeCode), []);
-  const doneLoad = useLoad(fetchDone, tab === 'done');
+  const doneLoad = useLoad(fetchDone, tab === 'done', { live: true });
   const doneRows = doneLoad.data ?? [];
   const [open, setOpen] = useState(null);
   const [notice, setNotice] = useState('');

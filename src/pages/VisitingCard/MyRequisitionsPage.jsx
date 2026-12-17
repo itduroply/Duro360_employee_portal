@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import ModulePage, { KpiStrip } from '../../components/ModulePage/ModulePage.jsx';
 import DataTable from '../../components/ModulePage/DataTable.jsx';
@@ -7,6 +7,7 @@ import Button from '../../components/common/Button.jsx';
 import Modal from '../../components/common/Modal.jsx';
 import { visitingCardApi } from '../../api/visitingCardApi.js';
 import { RequisitionDetails, VcStatusChip, fmtDate } from './visitingCardUi.jsx';
+import { useLiveRefresh } from '../../lib/liveRefresh.js';
 
 const TABS = ['All', 'Pending', 'Completed', 'Rejected'];
 const TAB_MATCH = (row, tab) =>
@@ -26,13 +27,24 @@ export default function MyRequisitionsPage() {
   const [error, setError] = useState('');
   const [open, setOpen] = useState(null);
 
-  useEffect(() => {
+  // `quiet` is a live reload: it keeps the list on screen if it fails.
+  const load = useCallback((quiet = false) => {
     visitingCardApi
       .mine()
-      .then(setRows)
-      .catch((err) => setError(err.message))
+      .then((list) => {
+        setRows(list);
+        setError('');
+      })
+      .catch((err) => { if (!quiet) setError(err.message); })
       .finally(() => setLoading(false));
   }, []);
+
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  // A decision on a requisition shows without a page refresh.
+  useLiveRefresh('vc', () => load(true));
 
   const count = (tab) => rows.filter((r) => TAB_MATCH(r, tab)).length;
   const columns = useMemo(

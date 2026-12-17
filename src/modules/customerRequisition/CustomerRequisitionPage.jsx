@@ -12,6 +12,7 @@ import { activityLog, deleteApplication, getApplication, listApplications, loadA
 import { Pill } from './ui.jsx';
 import RequisitionForm from './RequisitionForm.jsx';
 import ApproversModal from './ApproversModal.jsx';
+import { useLiveRefresh } from '../../lib/liveRefresh.js';
 
 const TOAST_TONE = { success: 'text-success-600', error: 'text-error-600', info: 'text-brand-600' };
 const TOAST_MARK = { success: '✓', error: '✕', info: 'ℹ' };
@@ -70,14 +71,15 @@ export default function CustomerRequisitionPage() {
     };
   }, [portalUser?.id]);
 
-  const loadApps = useCallback(async () => {
-    setListState({ loading: true, error: '' });
+  // `quiet` reloads without the loading state, and keeps the list if it fails.
+  const loadApps = useCallback(async (quiet = false) => {
+    if (!quiet) setListState({ loading: true, error: '' });
     try {
       const [, rows] = await Promise.all([refreshAccess().catch(() => null), listApplications()]);
       setApps(rows);
       setListState({ loading: false, error: '' });
     } catch (err) {
-      setListState({ loading: false, error: err.message });
+      if (!quiet) setListState({ loading: false, error: err.message });
     }
   }, [refreshAccess]);
 
@@ -86,6 +88,9 @@ export default function CustomerRequisitionPage() {
     // Reload when returning to the list, not on every session change.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [view.mode, Boolean(session)]);
+
+  // A new or changed requisition shows without a page refresh.
+  useLiveRefresh('cvr', () => loadApps(true), { enabled: Boolean(session) && view.mode === 'list' });
 
   const isOwn = useCallback((r) => String(r?.submitted_by_user_id) === String(session?.me?.id), [session]);
   // The Super Admin and approvers open every record; everyone else their own. The database checks this again.

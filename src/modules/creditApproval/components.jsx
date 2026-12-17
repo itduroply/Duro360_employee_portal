@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import Alert from '../../components/common/Alert.jsx';
 import Button from '../../components/common/Button.jsx';
 import { INPUT, INPUT_OK, INPUT_ERROR, HINT_ERROR, LABEL } from '../../components/common/formStyles.js';
-import { supabase } from '../../lib/supabaseClient.js';
+import { useLiveRefresh } from '../../lib/liveRefresh.js';
 import { creditApi } from './api/creditApi.js';
 import { AGEING_BUCKETS, formatDate, formatDateTime, formatWhen, requestTypeOf, rupees } from './lib/format.js';
 
@@ -426,9 +426,9 @@ export function QueryThread({ requisitionId, canReply = false, reloadKey = 0, on
   );
 }
 
-// Loads a list and reloads on demand. `refreshMs` polls while the page is open.
-// topics are Realtime channels (see 20261102130000_credit_realtime_ping.sql).
-// When the database says a request changed, the list loads again, quietly.
+// Loads a list and reloads on demand. `topics` are live-refresh topics (see
+// src/lib/liveRefresh.js): when the database says the data changed, or every
+// `refreshMs` while the tab is visible, the list loads again, quietly.
 export function useList(loader, refreshMs = 0, topics = []) {
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
@@ -441,7 +441,8 @@ export function useList(loader, refreshMs = 0, topics = []) {
         setData(await loader());
         setError('');
       } catch (err) {
-        setError(err.message || 'Could not load the list.');
+        // A quiet reload that fails keeps the list on screen.
+        if (!quiet) setError(err.message || 'Could not load the list.');
       } finally {
         setLoading(false);
       }
@@ -451,37 +452,9 @@ export function useList(loader, refreshMs = 0, topics = []) {
 
   useEffect(() => {
     reload();
-    if (!refreshMs) return undefined;
-    // A hidden tab is not read, so it does not poll. It loads once when the
-    // person comes back to it.
-    const timer = setInterval(() => { if (document.visibilityState === 'visible') reload(true); }, refreshMs);
-    const onVisible = () => { if (document.visibilityState === 'visible') reload(true); };
-    document.addEventListener('visibilitychange', onVisible);
-    window.addEventListener('focus', onVisible);
-    return () => {
-      clearInterval(timer);
-      document.removeEventListener('visibilitychange', onVisible);
-      window.removeEventListener('focus', onVisible);
-    };
-  }, [reload, refreshMs]);
+  }, [reload]);
 
-  const topicKey = topics.join('|');
-  useEffect(() => {
-    if (!topicKey) return undefined;
-    // One change can ping more than one channel, so wait a moment and load once.
-    let wait;
-    const onPing = () => {
-      clearTimeout(wait);
-      wait = setTimeout(() => reload(true), 400);
-    };
-    const channels = topicKey.split('|').map((topic) =>
-      supabase.channel(topic).on('broadcast', { event: 'changed' }, onPing).subscribe()
-    );
-    return () => {
-      clearTimeout(wait);
-      channels.forEach((channel) => supabase.removeChannel(channel));
-    };
-  }, [reload, topicKey]);
+  useLiveRefresh(topics, () => reload(true), { intervalMs: refreshMs, enabled: Boolean(refreshMs || topics.length) });
 
   return { data, error, loading, reload };
 }
