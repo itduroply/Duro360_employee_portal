@@ -406,7 +406,7 @@ export default function RequisitionForm({ sellingBranches, onSubmitted, onCancel
         <p className="mt-1 text-theme-sm text-gray-500">
           {editing
             ? 'Change what is needed and send it again. The approver gets a new email. You can edit until the approver acts on the request.'
-            : 'Give the dealer details and the financial position for the credit limit request.'}
+            : ''}
         </p>
       </div>
 
@@ -479,7 +479,7 @@ export default function RequisitionForm({ sellingBranches, onSubmitted, onCancel
           <MoneyInput id="cr-currentYearBusiness" label={<Req>Current year performance</Req>} value={form.currentYearBusiness} readOnly error={errors.currentYearBusiness} />
           <MoneyInput id="cr-previousYearBusiness" label={<Req>Previous year performance</Req>} value={form.previousYearBusiness} readOnly error={errors.previousYearBusiness} />
         </div>
-        <p className="text-theme-xs text-gray-500">These figures come from the dealer's sales records. You cannot change them.</p>
+        {/* <p className="text-theme-xs text-gray-500">These figures come from the dealer's sales records. You cannot change them.</p> */}
       </Group>
 
       
@@ -505,14 +505,14 @@ export default function RequisitionForm({ sellingBranches, onSubmitted, onCancel
             </tbody>
           </table>
         </div>
-        <p className="mt-2 text-theme-xs text-gray-500">These figures come from the dealer's open documents. You cannot change them.</p>
+        {/* <p className="mt-2 text-theme-xs text-gray-500">These figures come from the dealer's open documents. You cannot change them.</p> */}
       </Group>
       <Group title="Existing credit status">
         <div className="grid grid-cols-1 gap-x-6 sm:grid-cols-2">
           <MoneyInput id="cr-assignedLimit" label={<Req>Assigned limit</Req>} value={form.assignedLimit} readOnly error={errors.assignedLimit} />
           <TextInput id="cr-assignedDays" label={<Req>Assigned days</Req>} value={form.assignedDays} disabled readOnly error={errors.assignedDays} />
         </div>
-        <p className="text-theme-xs text-gray-500">These figures come from the dealer's record. You cannot change them.</p>
+        {/* <p className="text-theme-xs text-gray-500">These figures come from the dealer's record. You cannot change them.</p> */}
       </Group>
 
       {isPermanent ? (
@@ -548,9 +548,9 @@ export default function RequisitionForm({ sellingBranches, onSubmitted, onCancel
               </div>
             )}
             <AttachmentPicker value={files} onChange={setFiles} />
-            <p className="text-theme-xs text-gray-500">
+            {/* <p className="text-theme-xs text-gray-500">
               You do not choose the approvers. A Permanent request goes through the approval levels set by the administrator, in order. It is approved only after the last level approves.
-            </p>
+            </p> */}
           </Group>
 
           <Group title="Temporary unlock requests per month">

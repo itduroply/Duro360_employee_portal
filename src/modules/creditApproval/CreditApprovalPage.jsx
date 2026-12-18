@@ -71,7 +71,7 @@ export default function CreditApprovalPage() {
 
   return (
     <div className={theme.ui.pageCard}>
-      <PageHeader title="Dealer Unlocking" description="Credit limit requests for dealers, from request to approval." />
+      <PageHeader title="Dealer Unlocking"/>
 
       {loadingRole && <p className="text-theme-sm text-gray-500">Loading…</p>}
 

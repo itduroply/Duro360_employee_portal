@@ -1284,11 +1284,18 @@ function FileComplaintForm({ onReset }) {
     () => new Set(sortedInvoices.map((i) => String(i.document_date || '').slice(0, 7)).filter(Boolean)),
     [sortedInvoices],
   );
-  const inRange = useMemo(() => {
-    const month = (i) => String(i.document_date || '').slice(0, 7);
-    return (i) => (!invoiceFrom || (month(i) && month(i) >= invoiceFrom)) && (!invoiceTo || (month(i) && month(i) <= invoiceTo));
-  }, [invoiceFrom, invoiceTo]);
-  // Keep the picked invoice in the list, so the box does not go blank.
+  const inMonths = (i, from, to) => {
+    const month = String(i?.document_date || '').slice(0, 7);
+    return (!from || (month && month >= from)) && (!to || (month && month <= to));
+  };
+  const inRange = useMemo(() => (i) => inMonths(i, invoiceFrom, invoiceTo), [invoiceFrom, invoiceTo]);
+  // A change of months clears a picked invoice that falls outside them, with its product lines.
+  function changeInvoiceRange(from, to) {
+    setInvoiceFrom(from);
+    setInvoiceTo(to);
+    if (form.invoiceNo && !inMonths(invoice, from, to)) set('invoiceNo', '');
+  }
+  // The picked invoice stays in the list, so the box does not go blank (an edit opens with the range empty).
   const shownInvoices = useMemo(
     () => (invoiceFiltered ? sortedInvoices.filter((i) => inRange(i) || i.document_number === form.invoiceNo) : sortedInvoices),
     [sortedInvoices, invoiceFiltered, inRange, form.invoiceNo],
@@ -1952,7 +1959,7 @@ function FileComplaintForm({ onReset }) {
                   id="complaint-invoice-from"
                   label="Invoice From"
                   value={invoiceFrom}
-                  onChange={setInvoiceFrom}
+                  onChange={(v) => changeInvoiceRange(v, invoiceTo)}
                   max={invoiceTo || todayIso().slice(0, 7)}
                   marked={invoiceMonthKeys}
                   disabled={rangeLocked}
@@ -1961,7 +1968,7 @@ function FileComplaintForm({ onReset }) {
                   id="complaint-invoice-to"
                   label="Invoice To"
                   value={invoiceTo}
-                  onChange={setInvoiceTo}
+                  onChange={(v) => changeInvoiceRange(invoiceFrom, v)}
                   min={invoiceFrom}
                   max={todayIso().slice(0, 7)}
                   marked={invoiceMonthKeys}

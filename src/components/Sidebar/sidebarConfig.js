@@ -39,8 +39,9 @@ export const SIDEBAR_FEATURES = [
   { key: 'visitingCard', label: 'Visiting Card', path: 'visiting-card', implemented: true },
   { key: 'notifications', label: 'Notifications', path: 'notifications', implemented: true },
   // Opens the DuroShop app in a new tab, already signed in (see lib/duroShopSso.js). Not a page here.
-  // Shown to every Employee; DuroShop's own auth_check_email rule decides who gets in.
-  { key: 'duroshop', label: 'DuroShop', action: 'duroshop', implemented: true, alwaysVisible: true },
+  // Assignable in Users: only the Super Admin sees it until it is given to an employee.
+  // duroshop-sso checks the same permission, then DuroShop's own auth_check_email rule.
+  { key: 'duroshop', label: 'DuroShop', action: 'duroshop', implemented: true },
   { key: 'reports', label: 'Reports', path: 'reports', implemented: true },
   { key: 'auditLogs', label: 'Audit Logs', path: 'audit-logs', implemented: true },
   { key: 'simulator', label: 'Simulator', path: 'simulator', implemented: true, badge: 'Dev/Test' },

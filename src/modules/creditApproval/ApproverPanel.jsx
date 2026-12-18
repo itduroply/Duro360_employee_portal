@@ -5,7 +5,7 @@ import Modal from '../../components/common/Modal.jsx';
 import DataTable from '../../components/ModulePage/DataTable.jsx';
 import { creditApi } from './api/creditApi.js';
 import TextInput from '../../components/common/TextInput.jsx';
-import { formatDateTime, requestTypeOf, rupees, toNumber, withCommas } from './lib/format.js';
+import { formatDateTime, requestTypeOf, rupees, shortId, toNumber, withCommas } from './lib/format.js';
 import { AttachmentPicker, NoteBadge, QueryThread, Req, RequestDetails, StatusPill, TextArea, TypePill, useList } from './components.jsx';
 
 // The inbox loads again when the database pings that a request changed. This
@@ -194,8 +194,9 @@ function Inbox() {
   );
 }
 
-// One request, opened from the inbox or from a Pending row in the history:
-// the form, the question thread, and the actions when this approver may act.
+// One request, opened from the inbox or from a row in the history: the form,
+// the question thread (with the decision once there is one), and the actions
+// when this approver may act. A decided request from the history is read-only.
 function RequestWindow({ request, onClose, onDone }) {
   return (
     <Modal open={Boolean(request)} size="lg" title={request ? request.dealerName : ''} subtitle={request ? `Request ${request.ref}` : ''} onClose={onClose}>
@@ -204,7 +205,7 @@ function RequestWindow({ request, onClose, onDone }) {
           <RequestDetails request={request} />
           <h4 className="mb-2.5 mt-6 text-theme-xs font-semibold uppercase tracking-[0.08em] text-gray-500">Questions</h4>
           <QueryThread requisitionId={request.id} />
-          {request.canApprove ? (
+          {request.readOnly ? null : request.canApprove ? (
             <ReviewActions request={request} onDone={onDone} />
           ) : (
             <Alert variant="info" className="mt-6">
@@ -237,11 +238,21 @@ function History() {
       }));
     return [...pending, ...(data?.actions ?? [])];
   }, [data, inbox.data]);
-  // The request behind the Pending row that was clicked, with its own id back.
+  // The request behind the clicked row, with its own id back. A Pending row
+  // opens the live inbox request so the approver can act. Any other row
+  // (Approved, Rejected, Forwarded) opens the full request read-only.
   const open = useMemo(() => {
-    const request = (inbox.data?.requisitions ?? []).find((r) => r.id === selected);
-    return request ? { ...request, status: 'Pending' } : null;
-  }, [inbox.data, selected]);
+    if (!selected) return null;
+    if (selected.action === 'Pending') {
+      const request = (inbox.data?.requisitions ?? []).find((r) => r.id === selected.requisitionId);
+      return request ? { ...request, status: 'Pending' } : null;
+    }
+    const row = rows.find((r) => r.id === selected.rowId);
+    if (!row) return null;
+    // Older replies carried no requisitionId; the row id is "<Action>-<requisition id>".
+    const id = row.requisitionId ?? String(row.id).slice(String(row.id).indexOf('-') + 1);
+    return { ...row, id, ref: shortId(id), status: row.status || row.action, readOnly: true, canApprove: false };
+  }, [inbox.data, rows, selected]);
   const columns = [
     { key: 'dealerName', label: 'Dealer', render: (r) => (
       <div>
@@ -268,7 +279,7 @@ function History() {
         searchPlaceholder="Search dealer"
         searchFields={['dealerName', 'dealerCode', 'requesterName']}
         columns={columns}
-        onRowClick={(r) => r.action === 'Pending' && setSelected(r.requisitionId)}
+        onRowClick={(r) => setSelected({ action: r.action, rowId: r.id, requisitionId: r.requisitionId })}
         empty={{ icon: 'dealers', title: loading ? 'Loading…' : 'You have not acted on any request yet' }}
       />
       <RequestWindow

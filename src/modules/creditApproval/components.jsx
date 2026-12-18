@@ -232,6 +232,12 @@ export function RequestDetails({ request }) {
         </div>
       </Section>
 
+      {request.attachments?.length > 0 && (
+        <Section title="Attachments">
+          <AttachmentLinks files={request.attachments} />
+        </Section>
+      )}
+
       {requestTypeOf(request.requestType) === 'Permanent' ? <PermanentSections request={request} /> : (
         <Section title="Request">
           <div className="grid grid-cols-2 gap-4 sm:grid-cols-3">

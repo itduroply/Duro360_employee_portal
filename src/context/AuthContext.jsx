@@ -115,10 +115,25 @@ export function AuthProvider({ children }) {
     return loggedInUser;
   }, []);
 
+  // const logout = useCallback(async () => {
+  //   await supabase.auth.signOut();
+  //   setUser(null);
+  // }, []);
+
   const logout = useCallback(async () => {
-    await supabase.auth.signOut();
-    setUser(null);
-  }, []);
+  // L-2: end DUROShop sessions first, while the 360 token is still valid.
+  // Never blocks logout: if DUROShop is slow or down, we wait at most 3 seconds.
+  try {
+    await Promise.race([
+      supabase.functions.invoke('duroshop-sso-logout', { body: {} }),
+      new Promise((resolve) => setTimeout(resolve, 3000)),
+    ]);
+  } catch (err) {
+    console.warn('DuroShop sign-out failed', err);
+  }
+  await supabase.auth.signOut();
+  setUser(null);
+}, []);
 
   return (
     <AuthContext.Provider value={{ user, isLoading, requestLoginOtp, verifyLoginOtp, logout }}>{children}</AuthContext.Provider>
