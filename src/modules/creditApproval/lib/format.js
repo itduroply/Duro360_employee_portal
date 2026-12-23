@@ -19,7 +19,7 @@ export const OPERATORS = [
   { value: 'between', label: 'In between' },
 ];
 
-export const CREDIT_ROLES = ['Requester', 'Approver', 'EDP'];
+export const CREDIT_ROLES = ['Requester', 'Approver', 'EDP', 'Godown'];
 
 // Requests are identified by a long unique id. People see and search a short
 // reference made from its first 8 characters, for example CR-3F9A12BC.

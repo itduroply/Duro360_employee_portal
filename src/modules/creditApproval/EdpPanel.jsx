@@ -225,7 +225,8 @@ function useValidUpTo(rows) {
 }
 
 // EDP sees every request. It cannot change one, except to close it after approval.
-export default function EdpPanel() {
+// Godown (readOnly) sees the same list and detail, without the Close button.
+export default function EdpPanel({ readOnly = false }) {
   const { data, error, loading, reload } = useList(creditApi.getEdpRequisitions, 60000, ['credit']);
   const [selected, setSelected] = useState(null);
   const [notice, setNotice] = useState('');
@@ -281,11 +282,11 @@ export default function EdpPanel() {
         {r.totalLevels > 1 && r.status === 'Pending' && <StatusNote>Level {r.approvalStage} pending from {r.assignedToName}</StatusNote>}
         {r.status === 'Approved' && (isExpired(r, today)
           ? <StatusNote tone="warning">Expired</StatusNote>
-          : <StatusNote tone="success">Ready to close</StatusNote>)}
+          : !readOnly && <StatusNote tone="success">Ready to close</StatusNote>)}
         {r.awaitingReply && <StatusNote tone="warning">Awaiting reply</StatusNote>}
       </div>
     ) },
-    { key: 'action', label: 'Action', render: (r) => (
+    ...(readOnly ? [] : [{ key: 'action', label: 'Action', render: (r) => (
       <CloseCell
         request={r}
         onClosed={(message) => {
@@ -293,7 +294,7 @@ export default function EdpPanel() {
           reload(true);
         }}
       />
-    ) },
+    ) }]),
   ];
 
   return (

@@ -609,6 +609,7 @@ const ROLE_COPY = {
   Requester: 'Requesters raise credit limit requests. Set their selling branches and approval rules here.',
   Approver: 'Approvers decide the requests that match a Requester rule.',
   EDP: 'EDP users update the dealer credit limit after approval.',
+  Godown: 'Godown users see every request, like EDP, but only to view. They cannot close a request.',
 };
 
 export default function CreditUsersPanel({ role }) {

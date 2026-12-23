@@ -16,11 +16,12 @@ const ROLE_TABS = {
   requester: ['All Requests', 'Add Request'],
   approver: ['Inbox', 'History'],
   edp: ['All Requests'],
+  godown: ['All Requests'],
 };
 const USERS_TAB = 'Credit Users';
 
-// Dealer Unlocking: credit approval for dealers. Requester, Approver and EDP
-// each get their own tabs. The role comes from the person's credit approval
+// Dealer Unlocking: credit approval for dealers. Requester, Approver, EDP and
+// Godown each get their own tabs. Godown sees the EDP screen, view only. The role comes from the person's credit approval
 // record. The rules behind every action live in the credit Edge Functions.
 export default function CreditApprovalPage() {
   const { user } = useAuth();
@@ -68,6 +69,7 @@ export default function CreditApprovalPage() {
   else if (role === 'requester') body = <RequesterPanel tab={tab} onTab={setTab} />;
   else if (role === 'approver') body = <ApproverPanel tab={tab} />;
   else if (role === 'edp') body = <EdpPanel />;
+  else if (role === 'godown') body = <EdpPanel readOnly />;
 
   return (
     <div className={theme.ui.pageCard}>

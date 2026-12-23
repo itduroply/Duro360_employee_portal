@@ -248,7 +248,7 @@ const queries = {
 
 // ── Dealer Unlocking ────────────────────────────────────────────────────
 // The credit functions answer by the person's credit role: a Requester sees
-// their own requests, an Approver the ones they hold, EDP every request.
+// their own requests, an Approver the ones they hold, EDP and Godown every request.
 const dealerUnlocking = {
   key: 'dealerUnlocking',
   label: 'Dealer Unlocking',
@@ -258,7 +258,7 @@ const dealerUnlocking = {
   async load() {
     const { role } = await creditApi.getUserRole();
     const { requisitions } =
-      role === 'edp' ? await creditApi.getEdpRequisitions()
+      role === 'edp' || role === 'godown' ? await creditApi.getEdpRequisitions()
         : role === 'approver' ? await creditApi.getApproverRequisitions()
           : await creditApi.getRequesterRequisitions();
     return { role, requisitions };
@@ -271,7 +271,7 @@ const dealerUnlocking = {
     const approved = (states.get('approved') || 0) + (states.get('closed') || 0);
     const byBranch = toRows(countBy(rows, (r) => r.branchName || 'Not set'), 8);
     const byType = toRows(countBy(rows, (r) => r.requestType || 'Temporary'));
-    const scope = { edp: 'All requests', approver: 'Requests assigned to you', requester: 'Requests you raised' }[role] || 'Requests';
+    const scope = { edp: 'All requests', godown: 'All requests', approver: 'Requests assigned to you', requester: 'Requests you raised' }[role] || 'Requests';
     return {
       summary: [
         { label: scope, value: formatCount(rows.length), icon: 'dealerUnlocking', tone: 'brand' },
