@@ -222,7 +222,7 @@ export async function downloadComplaint(c) {
             : d.stage === 'FACTORY'
               ? 'Factory team'
               : d.stage === 'LEVEL'
-                ? `Level approver, level ${text(d.manager_level)}`
+                ? `L${text(d.manager_level)} approver`
                 : `Reporting manager${d.manager_level ? `, level ${d.manager_level}` : ''}`,
         d.decided_at ? formatDateTime(d.decided_at) : '—',
         text(d.reason),

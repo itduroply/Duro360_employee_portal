@@ -536,20 +536,7 @@ export const complaintsApi = {
     fail(error);
     return data?.termite_checks ?? null;
   },
-  // TEMPORARY test routing (migration 20261203160000_complaint_test_route.sql).
-  async testRoute() {
-    const { data, error } = await supabase.rpc('complaint_test_route_get');
-    fail(error);
-    return data ?? [];
-  },
-  async saveTestRoute(picks) {
-    const { error } = await supabase.rpc('complaint_test_route_save', { p: picks });
-    fail(error);
-  },
-  async clearTestRoute() {
-    const { error } = await supabase.rpc('complaint_test_route_clear');
-    fail(error);
-  },
   settings: () => invokeApprovals('settings'),
-  saveSettings: ({ bands, memberIds, coordinatorIds, factoryIds }) => invokeApprovals('save_settings', { bands, memberIds, coordinatorIds, factoryIds }),
+  saveSettings: ({ bands, memberIds, coordinatorIds, factoryIds, level3Ids, level4Ids }) =>
+    invokeApprovals('save_settings', { bands, memberIds, coordinatorIds, factoryIds, level3Ids, level4Ids }),
 };

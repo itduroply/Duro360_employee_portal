@@ -208,14 +208,15 @@ export function complaintSteps(complaint, decisions = [], route = null) {
 
   // The factory team only sees complaints above the factory limit. Below it the step is
   // left out, unless the factory already holds or decided this complaint.
-  const factoryNeeded = Number(complaint.amount) > FACTORY_ABOVE || status === 'PENDING_FACTORY' || !!decisionOf('FACTORY');
+  const factoryNeeded = (route && typeof route.factory === 'boolean' ? route.factory : Number(complaint.amount) > FACTORY_ABOVE)
+    || status === 'PENDING_FACTORY' || !!decisionOf('FACTORY');
 
   return [
     { label: 'Filed', state: 'done', note: `${complaint.filed_by_name || '—'} · ${formatDateTime(complaint.created_at)}` },
     { label: 'Coordinator review', ...coordinatorStep },
     { label: withName('Reporting manager', managerName), ...managerStep },
     ...(factoryNeeded ? [{ label: 'Factory team', ...factoryStep }] : []),
-    { label: withName(levelNo ? `Level ${levelNo} approval` : 'Level approval', levelName), ...levelStep },
+    { label: withName(levelNo ? `L${levelNo} approval` : 'Level approval', levelName), ...levelStep },
     { label: 'Accounts (CN)', ...accountsStep },
     finalStep,
   ];
@@ -284,7 +285,7 @@ export function ComplaintStepper({ complaint, decisions, route }) {
 }
 
 // How a decision-maker is named: "Complaint Coordinator", "accounts team", "factory team",
-// "reporting manager, level 1" or "level approver, level 3".
+// "reporting manager, level 1" or "L3 approver".
 const stageName = (stage, level) =>
   stage === 'COORDINATOR'
     ? 'Complaint Coordinator'
@@ -293,7 +294,7 @@ const stageName = (stage, level) =>
       : stage === 'FACTORY'
         ? 'factory team'
         : stage === 'LEVEL'
-          ? `level approver, level ${level ?? '—'}`
+          ? `L${level ?? '—'} approver`
           : `reporting manager${level ? `, level ${level}` : ''}`;
 
 // May this person decide the complaint right now?
@@ -301,7 +302,13 @@ export function canDecide(complaint, user, access) {
   if (!complaint || !user) return false;
   const superAdmin = Boolean(user.roles?.includes('SUPERADMIN'));
   if (complaint.status === 'PENDING_COORDINATOR') return superAdmin || Boolean(access?.isCoordinator);
-  if (complaint.status === 'PENDING_MANAGER' || complaint.status === 'PENDING_LEVEL') return superAdmin || complaint.current_approver_id === user.id;
+  if (complaint.status === 'PENDING_MANAGER') return superAdmin || complaint.current_approver_id === user.id;
+  // L2 is one person. L3 / L4 is a pool: current_approver_id is empty and any member may act.
+  if (complaint.status === 'PENDING_LEVEL') {
+    if (superAdmin) return true;
+    if (complaint.current_approver_id) return complaint.current_approver_id === user.id;
+    return Boolean(access?.levels?.includes(complaint.requested_level));
+  }
   if (complaint.status === 'PENDING_FACTORY') return superAdmin || Boolean(access?.isFactory);
   if (complaint.status === 'PENDING_ACCOUNTS') return superAdmin || Boolean(access?.isAccounts);
   return false;
@@ -326,7 +333,7 @@ export function StageTag({ text }) {
 }
 
 export function ComplaintDetails({ complaint, onChanged, onStage }) {
-  const [files, setFiles] = useState([]);
+  const [files, setFiles] = useState(null); // null while loading
   const [decisions, setDecisions] = useState([]);
   // Remarks saved by an approver who has not decided yet.
   const [savedRemarks, setSavedRemarks] = useState([]);
@@ -360,7 +367,7 @@ export function ComplaintDetails({ complaint, onChanged, onStage }) {
 
   useEffect(() => {
     let cancelled = false;
-    complaintsApi.fileLinks(complaint).then((list) => !cancelled && setFiles(list)).catch(() => {});
+    complaintsApi.fileLinks(complaint).then((list) => !cancelled && setFiles(list)).catch(() => !cancelled && setFiles([]));
     complaintsApi.decisions(complaint.id).then((list) => !cancelled && setDecisions(list)).catch(() => {});
     complaintsApi.savedRemarks(complaint.id).then((list) => !cancelled && setSavedRemarks(list));
     complaintsApi.routePreview(complaint.id).then((r) => !cancelled && setRoute(r)).catch(() => !cancelled && setRoute(null));
@@ -632,8 +639,10 @@ export function ComplaintDetails({ complaint, onChanged, onStage }) {
           <Info label="Target close date" value={complaint.target_close_date ? formatDate(complaint.target_close_date) : ''} />
           <Info label="Actual close date" value={complaint.actual_close_date ? formatDate(complaint.actual_close_date) : ''} />
         </div>
-        {files.length === 0 ? (
+        {files === null ? (
           <p className="text-theme-sm text-gray-500">Loading files…</p>
+        ) : files.length === 0 ? (
+          <p className="text-theme-sm text-gray-500">No files attached.</p>
         ) : (
           <ul className="flex flex-wrap gap-2">
             {files.map((f) => (
@@ -753,13 +762,13 @@ export function DecisionForm({ complaint, onDone, onCancel }) {
     : manager
       ? needLevel === null
         ? bands.length ? 'No approval band covers this value. Ask a Super Admin to set the bands.' : ''
-        : valueNumber > FACTORY_ABOVE
-          ? `Next: the factory team, then level ${needLevel} approval, then the accounts team.`
-          : `Next: level ${needLevel} approval, then the accounts team.`
+        : needLevel >= 4
+          ? `Next: the factory team, then L${needLevel} approval (if needed), then the accounts team.`
+          : `Next: L${needLevel} approval (if needed), then the accounts team.`
       : factory
         ? needLevel === null
           ? ''
-          : `Next: level ${needLevel} approval, then the accounts team.`
+          : `Next: L${needLevel} approval (if needed), then the accounts team.`
         : status === 'PENDING_LEVEL'
           ? 'Next: the accounts team.'
           : '';
@@ -1054,7 +1063,7 @@ export default function ComplaintApprovalsPanel({ onChanged }) {
     { key: 'filed_by_name', label: 'Filed by' },
     { key: 'amount', label: 'Amount', align: 'right', render: (r) => formatRupees(r.amount) },
     { key: 'decision', label: 'My decision', render: (r) => <StatusChip status={r.decision === 'APPROVED' ? 'Approved' : 'Rejected'} /> },
-    { key: 'stage', label: 'As', render: (r) => STAGE_LABEL[r.stage] || (r.stage === 'LEVEL' ? `Level approver, level ${r.manager_level ?? '—'}` : `Reporting manager${r.manager_level ? `, level ${r.manager_level}` : ''}`) },
+    { key: 'stage', label: 'As', render: (r) => STAGE_LABEL[r.stage] || (r.stage === 'LEVEL' ? `L${r.manager_level ?? '—'} approver` : `Reporting manager${r.manager_level ? `, level ${r.manager_level}` : ''}`) },
     { key: 'reason', label: 'Remark or reason', render: (r) => <span className="whitespace-normal">{r.reason || '—'}</span> },
     { key: 'status', label: 'Now', render: (r) => <StatusChip status={COMPLAINT_STATUS_LABEL[r.status] || r.status} /> },
     { key: 'decided_at', label: 'When', render: (r) => formatDateTime(r.decided_at) },
@@ -1084,7 +1093,7 @@ export default function ComplaintApprovalsPanel({ onChanged }) {
     c.status === 'PENDING_COORDINATOR' ? 'Complaint Coordinator'
       : c.status === 'PENDING_FACTORY' ? 'Factory team'
         : c.status === 'PENDING_ACCOUNTS' ? 'Accounts team'
-          : c.status === 'PENDING_LEVEL' ? `Level approver, level ${c.manager_level ?? '—'}`
+          : c.status === 'PENDING_LEVEL' ? `L${c.manager_level ?? '—'} approver`
             : `Reporting manager${c.manager_level ? `, level ${c.manager_level}` : ''}`;
   const pendingCells = {
     decision: () => <StatusChip status="Pending" />,

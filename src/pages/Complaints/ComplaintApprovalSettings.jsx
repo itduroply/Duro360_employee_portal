@@ -15,6 +15,13 @@ const withCommas = (value) => {
 
 const stripCommas = (value) => String(value ?? '').replace(/[^\d.]/g, '');
 
+// Who approves a band after L1 (migration 20261223120000_complaint_route_l3_l4.sql).
+const LEVEL_OPTIONS = [
+  { value: '2', label: "L2 (L1's reporting manager)" },
+  { value: '3', label: 'L3 approvers' },
+  { value: '4', label: 'Factory team, then L4 approvers' },
+];
+
 // A list of people with a finder, used for the Complaint Coordinators and the accounts team.
 // Also used by the Expense approval teams page.
 export function TeamCard({ id, title, description, emptyText, members, setMembers, people }) {
@@ -92,6 +99,8 @@ export default function ComplaintApprovalSettings() {
   const [members, setMembers] = useState([]);
   const [coordinators, setCoordinators] = useState([]);
   const [factory, setFactory] = useState([]);
+  const [level3, setLevel3] = useState([]);
+  const [level4, setLevel4] = useState([]);
   const [people, setPeople] = useState([]);
   const [loading, setLoading] = useState(true); 
   const [saving, setSaving] = useState(false);
@@ -121,6 +130,8 @@ export default function ComplaintApprovalSettings() {
         setMembers(settings.members);
         setCoordinators(settings.coordinators ?? []);
         setFactory(settings.factory ?? []);
+        setLevel3(settings.level3 ?? []);
+        setLevel4(settings.level4 ?? []);
         const all = [...(employees.users ?? []), ...(admins.users ?? [])].filter((u) => u.status === 'ACTIVE');
         setPeople(all);
       })
@@ -140,7 +151,7 @@ export default function ComplaintApprovalSettings() {
     setDirty(true);
     const last = bands[bands.length - 1];
     const from = last && last.maxAmount ? String(Number(stripCommas(last.maxAmount)) + 1) : '';
-    setBands((list) => [...list, { minAmount: from, maxAmount: '', managerLevel: String((Number(last?.managerLevel) || 0) + 1) }]);
+    setBands((list) => [...list, { minAmount: from, maxAmount: '', managerLevel: String(Math.min(4, (Number(last?.managerLevel) || 1) + 1)) }]);
   }
 
   async function save() {
@@ -153,6 +164,8 @@ export default function ComplaintApprovalSettings() {
         memberIds: members.map((m) => m.id),
         coordinatorIds: coordinators.map((m) => m.id),
         factoryIds: factory.map((m) => m.id),
+        level3Ids: level3.map((m) => m.id),
+        level4Ids: level4.map((m) => m.id),
       });
       setNotice(result.message);
       setDirty(false);
@@ -174,8 +187,9 @@ export default function ComplaintApprovalSettings() {
         <div className="px-5 py-4 sm:px-6">
           <h3 className="text-base font-semibold text-gray-800">Approval bands</h3>
           <p className="mt-1 text-theme-xs text-gray-500">
-            The complaint value is the compensation. After the reporting manager (level 1), the band that holds the value picks the manager level that approves it.
-            A value above ₹50,000 goes to the factory team first, then to that level approver, then to the accounts team.
+            The complaint value is the compensation. After the reporting manager (L1), the band that holds the value picks the next approver:
+            L2 is L1&apos;s own reporting manager; L3 and L4 are the people set below. An L4 band goes to the factory team first.
+            If L2 is an L3 or L4 approver, L1 approves as L2 and the complaint goes to the accounts team.
           </p>
         </div>
         <div className="custom-scrollbar overflow-x-auto">
@@ -184,7 +198,7 @@ export default function ComplaintApprovalSettings() {
               <tr>
                 <th className={TH}>From (₹)</th>
                 <th className={TH}>To (₹)</th>
-                <th className={TH}>Manager level</th>
+                <th className={TH}>Approver</th>
                 <th className={TH}></th>
               </tr>
             </thead>
@@ -198,7 +212,12 @@ export default function ComplaintApprovalSettings() {
                     <input className={`${INPUT} w-40`} inputMode="decimal" placeholder="No limit" value={withCommas(b.maxAmount)} onChange={(e) => setBand(i, 'maxAmount', stripCommas(e.target.value))} />
                   </td>
                   <td className={TD}>
-                    <input className={`${INPUT} w-24`} inputMode="numeric" value={b.managerLevel} onChange={(e) => setBand(i, 'managerLevel', e.target.value.replace(/\D/g, ''))} />
+                    <select className={`${INPUT} w-64`} value={b.managerLevel} onChange={(e) => setBand(i, 'managerLevel', e.target.value)}>
+                      {!LEVEL_OPTIONS.some((o) => o.value === b.managerLevel) && <option value={b.managerLevel}>Level {b.managerLevel} (old, choose again)</option>}
+                      {LEVEL_OPTIONS.map((o) => (
+                        <option key={o.value} value={o.value}>{o.label}</option>
+                      ))}
+                    </select>
                   </td>
                   <td className={`${TD} text-right`}>
                     <button type="button" className="text-theme-sm font-medium text-error-500 hover:underline" onClick={() => (setDirty(true), setBands((list) => list.filter((_, j) => j !== i)))}>
@@ -216,6 +235,26 @@ export default function ComplaintApprovalSettings() {
       </div>
 
       <TeamCard
+        id="level3"
+        title="L3 approvers"
+        description="Complaints in an L3 band go to these people after L1. Any one of them can approve. They see the complaint under My approvals."
+        emptyText="No L3 approver yet. A reporting manager cannot approve a complaint in an L3 band until someone is added."
+        members={level3}
+        setMembers={track(setLevel3)}
+        people={people}
+      />
+
+      <TeamCard
+        id="level4"
+        title="L4 approvers"
+        description="Complaints in an L4 band go to these people after L1 and the factory team. Any one of them can approve."
+        emptyText="No L4 approver yet. A reporting manager cannot approve a complaint in an L4 band until someone is added."
+        members={level4}
+        setMembers={track(setLevel4)}
+        people={people}
+      />
+
+      <TeamCard
         id="coordinators"
         title="Complaint Coordinators"
         emptyText="No Coordinator yet. Filed complaints will wait until someone is added."
@@ -227,8 +266,8 @@ export default function ComplaintApprovalSettings() {
       <TeamCard
         id="factory"
         title="Factory team"
-        description="Complaints with a value above ₹50,000 go to these people after the level approval. Any one of them can act. They see the complaint under My approvals."
-        emptyText="No member yet. Complaints above ₹50,000 will wait until someone is added."
+        description="Complaints in an L4 band go to these people after L1, before the L4 approver. Any one of them can act. They see the complaint under My approvals."
+        emptyText="No member yet. Complaints in an L4 band will wait until someone is added."
         members={factory}
         setMembers={track(setFactory)}
         people={people}
