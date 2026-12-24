@@ -7,6 +7,10 @@ import useComplaintAccess from '../pages/Complaints/useComplaintAccess.js';
 import useVisitingCardAccess from '../pages/VisitingCard/useVisitingCardAccess.js';
 import useExpenseAccess from '../pages/Expense/useExpenseAccess.js';
 
+// Turn on when Expense goes live for everyone: Expense team members and Reporting
+// Managers then see Expense without being given the permission.
+const EXPENSE_FOR_APPROVERS = false;
+
 /**
  * Admin Console -- role-gated on the frontend (UX only) AND, for every API
  * call it makes, independently enforced by the backend. A Dealer/Vendor
@@ -59,9 +63,11 @@ export default function AdminLayout() {
   const vcPermissions = (vcRights.canApprove || vcRights.isAdmin) && !(permissions ?? []).includes('visitingCard')
     ? [...(permissions ?? []), 'visitingCard']
     : permissions;
-  // Expense shows for people given it, and also for anyone in an Expense team or with reports,
-  // so an HR, Accounts member or Reporting Manager reaches the claims waiting for them.
-  const expenseApprover = Boolean(expenseAccess?.reviewer || expenseAccess?.hasReports);
+  // Expense shows for people given it. With EXPENSE_FOR_APPROVERS on, it also shows for anyone
+  // in an Expense team or with reports, so an HR, Accounts member or Reporting Manager reaches
+  // the claims waiting for them. Off for now: only the Super Admin (and anyone given the
+  // Expense permission in Users) sees it.
+  const expenseApprover = EXPENSE_FOR_APPROVERS && Boolean(expenseAccess?.reviewer || expenseAccess?.hasReports);
   const expensePermissions = expenseApprover && !(vcPermissions ?? []).includes('expense')
     ? [...(vcPermissions ?? []), 'expense']
     : vcPermissions;

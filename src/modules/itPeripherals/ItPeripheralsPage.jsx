@@ -1,9 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import Alert from '../../components/common/Alert.jsx';
-import Button from '../../components/common/Button.jsx';
 import { SearchIcon } from '../../components/common/icons.jsx';
-import TabBar from '../../components/ModulePage/TabBar.jsx';
-import { TABLE_WRAPPER, TABLE, TABLE_HEAD, TH, TABLE_ROW, TD, TABLE_EMPTY } from '../../components/common/tableStyles.js';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { STATUSES, fmtDate } from './lib/constants.js';
 import { deleteRequisition, getRequisition, listRequisitions, loadAccess, loadColleagues } from './api/itrApi.js';
@@ -96,15 +93,6 @@ export default function ItPeripheralsPage() {
     });
   }, [rows, search, statusFilter]);
 
-  const kpi = useMemo(() => {
-    const count = (fn) => mine.filter(fn).length;
-    return {
-      total: mine.length,
-      inApproval: count((r) => ['Submitted', 'Approved by Branch Manager', 'Approved by IT'].includes(r.status)),
-      issued: count((r) => r.status === 'Issued'),
-    };
-  }, [mine]);
-
   const openNew = () => {
     setView({ mode: 'form', id: null, record: null });
     window.scrollTo(0, 0);
@@ -180,35 +168,41 @@ export default function ItPeripheralsPage() {
   const isPending = tab === TAB_PENDING;
 
   return (
-    <div className="flex flex-col gap-5">
-      {/* Hero */}
-      <div className="relative overflow-hidden rounded-3xl border border-gray-200 bg-white shadow-theme-sm">
-        <div className="pointer-events-none absolute -right-16 -top-24 h-64 w-64 rounded-full bg-brand-50" aria-hidden="true" />
-        <div className="pointer-events-none absolute -bottom-20 right-32 h-40 w-40 rounded-full bg-brand-25" aria-hidden="true" />
-        <div className="relative flex flex-col gap-4 px-6 py-6 sm:flex-row sm:items-center sm:justify-between sm:px-8">
-          <div className="flex items-center gap-4">
-            <span className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-brand-400 to-brand-600 text-2xl shadow-theme-md" aria-hidden="true">
-              💻
-            </span>
-            <div>
-              <h1 className="text-title-sm font-semibold text-gray-800">IT Peripherals</h1>
-              <p className="text-theme-sm text-gray-500">
-                {[me.name, me.employeeId, me.branch, roleText].filter(Boolean).join(' · ')}
-              </p>
-            </div>
+    <div className="flex flex-col gap-6">
+      {/* Header */}
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+        <div className="flex items-center gap-4">
+          <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-brand-50 text-brand-600" aria-hidden="true">
+            <Icon name="laptop" className="h-6 w-6" />
+          </span>
+          <div>
+            <h1 className="text-title-sm font-semibold tracking-tight text-gray-900">IT Peripherals</h1>
+            <p className="mt-0.5 text-theme-sm text-gray-500">
+              {[me.name, me.employeeId, me.branch, roleText].filter(Boolean).join('  ·  ')}
+            </p>
           </div>
-          <div className="flex flex-wrap gap-2">
-            {access.isSuperAdmin && (
-              <Button variant="secondary" size="sm" onClick={() => setShowHeads(true)}>
-                IT Heads{access.itApproverCount ? ` (${access.itApproverCount})` : ''}
-              </Button>
-            )}
-            {access.canRaise && (
-              <Button size="sm" onClick={openNew}>
-                + New Requisition
-              </Button>
-            )}
-          </div>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          {access.isSuperAdmin && (
+            <button
+              type="button"
+              onClick={() => setShowHeads(true)}
+              className="inline-flex h-10 items-center gap-2 rounded-full border border-gray-200 bg-white px-4 text-theme-sm font-medium text-gray-700 transition hover:border-gray-300 hover:bg-gray-50"
+            >
+              <Icon name="users" className="h-4 w-4 text-gray-500" />
+              IT Heads{access.itApproverCount ? ` (${access.itApproverCount})` : ''}
+            </button>
+          )}
+          {access.canRaise && (
+            <button
+              type="button"
+              onClick={openNew}
+              className="inline-flex h-10 items-center gap-2 rounded-full bg-brand-500 px-5 text-theme-sm font-medium text-white shadow-theme-xs transition hover:bg-brand-600"
+            >
+              <Icon name="plus" className="h-4 w-4" />
+              New Requisition
+            </button>
+          )}
         </div>
       </div>
 
@@ -216,34 +210,37 @@ export default function ItPeripheralsPage() {
         <Alert variant="warning">No reporting manager is set on your profile. You can save drafts, but you cannot submit until the administrator sets it.</Alert>
       )}
 
-      {/* KPIs */}
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <Kpi label="My Requisitions" value={kpi.total} icon="📋" tone="bg-gray-100 text-gray-600" />
-        <Kpi label="In Approval" value={kpi.inApproval} icon="⏳" tone="bg-warning-50 text-warning-600" />
-        <Kpi label="Issued" value={kpi.issued} icon="✅" tone="bg-success-50 text-success-600" />
-        <Kpi
-          label="Waiting for You"
-          value={access.pending}
-          icon="🔔"
-          tone="bg-brand-50 text-brand-600"
-          highlight={access.pending > 0}
-          onClick={access.pending > 0 ? () => setTab(TAB_PENDING) : undefined}
-        />
-      </div>
-
       {/* List */}
-      <div className={TABLE_WRAPPER}>
-        <div className="flex flex-col gap-3 border-b border-gray-100 px-5 py-4 sm:px-6 lg:flex-row lg:items-center lg:justify-between">
-          <TabBar
-            tabs={tabs.map((t) => (t === TAB_PENDING && access.pending > 0 ? `${t} (${access.pending})` : t))}
-            active={isPending && access.pending > 0 ? `${TAB_PENDING} (${access.pending})` : tab}
-            onChange={(t) => {
-              setTab(t.startsWith(TAB_PENDING) ? TAB_PENDING : t);
-              setStatusFilter('');
-            }}
-          />
+      <div className="overflow-hidden rounded-3xl border border-gray-100 bg-white shadow-[0_1px_3px_rgba(16,24,40,0.04)]">
+        <div className="flex flex-col gap-4 px-5 pt-5 sm:px-6 lg:flex-row lg:items-center lg:justify-between">
+          <div className="flex gap-1 overflow-x-auto rounded-full bg-gray-100/80 p-1" role="tablist">
+            {tabs.map((t) => {
+              const active = t === tab;
+              const count = t === TAB_PENDING ? access.pending : 0;
+              return (
+                <button
+                  key={t}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  onClick={() => {
+                    setTab(t);
+                    setStatusFilter('');
+                  }}
+                  className={`inline-flex items-center gap-2 whitespace-nowrap rounded-full px-4 py-2 text-theme-sm font-medium transition ${
+                    active ? 'bg-white text-gray-900 shadow-theme-xs' : 'text-gray-500 hover:text-gray-800'
+                  }`}
+                >
+                  {t}
+                  {count > 0 && (
+                    <span className={`rounded-full px-1.5 py-px text-[11px] font-semibold ${active ? 'bg-brand-500 text-white' : 'bg-brand-50 text-brand-600'}`}>{count}</span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
           <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-            <div className="relative w-full sm:w-72">
+            <div className="relative w-full sm:w-64">
               <span className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3.5 text-gray-400">
                 <SearchIcon />
               </span>
@@ -253,14 +250,14 @@ export default function ItPeripheralsPage() {
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder="Search req no, name, item…"
                 aria-label="Search requisitions"
-                className="h-10 w-full rounded-full border border-gray-200 bg-gray-50 pl-11 pr-4 text-theme-sm text-gray-800 placeholder:text-gray-400 focus:border-brand-300 focus:bg-white focus:outline-none focus:ring-3 focus:ring-brand-500/10"
+                className="h-10 w-full rounded-full border border-transparent bg-gray-100/80 pl-11 pr-4 text-theme-sm text-gray-800 transition placeholder:text-gray-400 focus:border-brand-300 focus:bg-white focus:outline-none focus:ring-4 focus:ring-brand-500/10"
               />
             </div>
             <select
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value)}
               aria-label="Filter by status"
-              className="h-10 rounded-full border border-gray-200 bg-white px-4 text-theme-sm text-gray-700 focus:border-brand-300 focus:outline-none focus:ring-3 focus:ring-brand-500/10"
+              className="h-10 rounded-full border border-transparent bg-gray-100/80 pl-4 pr-9 text-theme-sm text-gray-700 transition focus:border-brand-300 focus:bg-white focus:outline-none focus:ring-4 focus:ring-brand-500/10"
             >
               <option value="">All statuses</option>
               {STATUSES.map((s) => (
@@ -276,38 +273,54 @@ export default function ItPeripheralsPage() {
           </div>
         )}
 
-        <div className="custom-scrollbar overflow-x-auto">
-          <table className={TABLE}>
-            <thead className={TABLE_HEAD}>
-              <tr>
-                <th className={TH}>Req No.</th>
-                <th className={TH}>{tab === TAB_MINE ? 'Request For' : 'Requestor / For'}</th>
-                <th className={TH}>Peripherals</th>
-                <th className={TH}>Progress</th>
-                <th className={TH}>Status</th>
-                <th className={`${TH} text-right`}>Actions</th>
+        <div className="custom-scrollbar mt-4 overflow-x-auto">
+          <table className="w-full min-w-[820px] text-left">
+            <thead>
+              <tr className="border-y border-gray-100 bg-gray-50/60">
+                <th className={HEAD}>Req No.</th>
+                <th className={HEAD}>{tab === TAB_MINE ? 'Request For' : 'Requestor / For'}</th>
+                <th className={HEAD}>Peripherals</th>
+                <th className={HEAD}>Progress</th>
+                <th className={HEAD}>Status</th>
+                <th className={`${HEAD} text-right`}>Actions</th>
               </tr>
             </thead>
-            <tbody>
+            <tbody className="divide-y divide-gray-100">
               {listState.loading && (
                 <tr>
-                  <td colSpan={6} className={TABLE_EMPTY}>
+                  <td colSpan={6} className="px-6 py-16 text-center text-theme-sm text-gray-400">
                     Loading…
                   </td>
                 </tr>
               )}
               {!listState.loading && filtered.length === 0 && (
                 <tr>
-                  <td colSpan={6} className="px-6 py-14 text-center">
-                    <p className="text-3xl" aria-hidden="true">{isPending ? '🎉' : '🗂️'}</p>
-                    <p className="mt-2 text-theme-sm font-medium text-gray-700">
-                      {rows.length ? 'No requisition matches your search.' : isPending ? 'Nothing is waiting for you.' : 'No requisitions yet.'}
-                    </p>
-                    {!rows.length && tab === TAB_MINE && access.canRaise && (
-                      <button type="button" onClick={openNew} className="mt-2 text-theme-sm font-medium text-brand-600 hover:underline">
-                        Raise your first requisition →
-                      </button>
-                    )}
+                  <td colSpan={6} className="px-6 py-16">
+                    <div className="mx-auto flex max-w-xs flex-col items-center text-center">
+                      <span className="flex h-14 w-14 items-center justify-center rounded-2xl bg-gray-50 text-gray-400 ring-1 ring-gray-100" aria-hidden="true">
+                        <Icon name={isPending ? 'check' : 'inbox'} className="h-6 w-6" />
+                      </span>
+                      <p className="mt-4 text-theme-sm font-semibold text-gray-800">
+                        {rows.length ? 'No requisition matches your search' : isPending ? 'Nothing is waiting for you' : 'No requisitions yet'}
+                      </p>
+                      <p className="mt-1 text-theme-xs text-gray-500">
+                        {rows.length
+                          ? 'Try another word or clear the status filter.'
+                          : isPending
+                            ? 'Requisitions that need your approval will show here.'
+                            : 'Your requisitions and their approval progress will show here.'}
+                      </p>
+                      {!rows.length && tab === TAB_MINE && access.canRaise && (
+                        <button
+                          type="button"
+                          onClick={openNew}
+                          className="mt-5 inline-flex h-9 items-center gap-1.5 rounded-full bg-brand-50 px-4 text-theme-sm font-medium text-brand-600 transition hover:bg-brand-100"
+                        >
+                          <Icon name="plus" className="h-4 w-4" />
+                          Raise your first requisition
+                        </button>
+                      )}
+                    </div>
                   </td>
                 </tr>
               )}
@@ -315,44 +328,45 @@ export default function ItPeripheralsPage() {
                 filtered.map((r) => {
                   const own = r.submitted_by === me.id;
                   return (
-                    <tr key={r.id} className={`${TABLE_ROW} cursor-pointer`} onClick={() => openDetail(r.id)}>
-                      <td className={TD}>
-                        <p className="font-mono text-theme-sm font-medium text-brand-600">{r.req_number}</p>
-                        <p className="text-theme-xs text-gray-400">{fmtDate(r.req_date)}</p>
+                    <tr key={r.id} className="cursor-pointer transition-colors hover:bg-gray-50/70" onClick={() => openDetail(r.id)}>
+                      <td className={CELL}>
+                        <p className="font-mono text-theme-sm font-semibold text-gray-800">{r.req_number}</p>
+                        <p className="mt-0.5 text-theme-xs text-gray-400">{fmtDate(r.req_date)}</p>
                       </td>
-                      <td className={TD}>
+                      <td className={CELL}>
                         <PersonCell raisedBy={r.raised_by_name} raisedById={r.raised_by_userid} requestFor={r.requester_name} requestForId={r.requester_userid} />
                       </td>
-                      <td className={TD}>
+                      <td className={CELL}>
                         <PeriphChips items={r.peripherals} />
-                        {r.doc_count > 0 && <p className="mt-1 text-[11px] text-gray-400">📎 {r.doc_count} document{r.doc_count === 1 ? '' : 's'}</p>}
+                        {r.doc_count > 0 && (
+                          <p className="mt-1 inline-flex items-center gap-1 text-[11px] text-gray-400">
+                            <Icon name="clip" className="h-3 w-3" />
+                            {r.doc_count} document{r.doc_count === 1 ? '' : 's'}
+                          </p>
+                        )}
                       </td>
-                      <td className={TD}>
+                      <td className={CELL}>
                         <StepBar record={r} />
                       </td>
-                      <td className={TD}>
+                      <td className={CELL}>
                         <StatusPill status={r.status} short />
                       </td>
-                      <td className={`${TD} text-right`} onClick={(e) => e.stopPropagation()}>
-                        <div className="flex justify-end gap-1.5">
+                      <td className={`${CELL} text-right`} onClick={(e) => e.stopPropagation()}>
+                        <div className="flex items-center justify-end gap-1">
                           {isPending ? (
-                            <Button size="sm" onClick={() => openDetail(r.id)}>
+                            <button type="button" onClick={() => openDetail(r.id)} className="h-8 rounded-full bg-brand-500 px-4 text-theme-xs font-medium text-white transition hover:bg-brand-600">
                               Review
-                            </Button>
+                            </button>
                           ) : (
-                            <Button variant="secondary" size="sm" onClick={() => openDetail(r.id)}>
+                            <button type="button" onClick={() => openDetail(r.id)} className="h-8 rounded-full border border-gray-200 px-4 text-theme-xs font-medium text-gray-700 transition hover:bg-gray-50">
                               View
-                            </Button>
+                            </button>
                           )}
                           {own && ['Draft', 'Submitted'].includes(r.status) && (
-                            <Button variant="secondary" size="sm" title="Edit" onClick={() => editFromList(r.id)}>
-                              ✎
-                            </Button>
+                            <IconButton title="Edit" onClick={() => editFromList(r.id)} icon="edit" />
                           )}
                           {own && r.status === 'Draft' && (
-                            <Button variant="secondary" size="sm" title="Delete draft" className="!text-error-600" onClick={() => removeFromList(r)}>
-                              ✕
-                            </Button>
+                            <IconButton title="Delete draft" onClick={() => removeFromList(r)} icon="trash" danger />
                           )}
                         </div>
                       </td>
@@ -363,7 +377,7 @@ export default function ItPeripheralsPage() {
           </table>
         </div>
         {!listState.loading && filtered.length > 0 && (
-          <div className="border-t border-gray-100 px-5 py-3 text-theme-xs text-gray-400 sm:px-6">
+          <div className="border-t border-gray-100 px-5 py-3.5 text-theme-xs text-gray-400 sm:px-6">
             Showing {filtered.length} of {rows.length} requisition{rows.length === 1 ? '' : 's'}
           </div>
         )}
@@ -384,23 +398,39 @@ export default function ItPeripheralsPage() {
   );
 }
 
-function Kpi({ label, value, icon, tone, highlight = false, onClick }) {
-  const Tag = onClick ? 'button' : 'div';
+const HEAD = 'px-5 py-3 text-[11px] font-semibold uppercase tracking-wider text-gray-400 first:pl-6 last:pr-6';
+const CELL = 'px-5 py-4 align-middle first:pl-6 last:pr-6';
+
+// Line icons (stroke uses the current text colour).
+const ICON_PATHS = {
+  laptop: 'M4 6.5A1.5 1.5 0 0 1 5.5 5h13A1.5 1.5 0 0 1 20 6.5V15H4V6.5ZM2.5 18h19',
+  users: 'M16 19v-1.5a3.5 3.5 0 0 0-3.5-3.5h-5A3.5 3.5 0 0 0 4 17.5V19M10 10.5a3 3 0 1 0 0-6 3 3 0 0 0 0 6ZM20 19v-1.5a3.5 3.5 0 0 0-2.5-3.35M15.5 4.6a3 3 0 0 1 0 5.8',
+  plus: 'M12 5v14M5 12h14',
+  check: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18ZM8.5 12.2l2.4 2.3 4.6-4.8',
+  inbox: 'M4 13.5 6.2 6A1.5 1.5 0 0 1 7.6 5h8.8a1.5 1.5 0 0 1 1.4 1l2.2 7.5V18a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 18v-4.5ZM4 13.5h4.5l1 2h5l1-2H20',
+  clip: 'M20 11.5 12.4 19a4.6 4.6 0 0 1-6.5-6.5l7.8-7.8a3 3 0 0 1 4.3 4.3l-7.8 7.7a1.5 1.5 0 0 1-2.1-2.1l7.1-7.1',
+  edit: 'M4 20h4L18.5 9.5a2.1 2.1 0 0 0-3-3L5 17v3ZM13.5 8.5l3 3',
+  trash: 'M4.5 7h15M9.5 7V5h5v2M6.5 7l.8 12a1.5 1.5 0 0 0 1.5 1.4h6.4a1.5 1.5 0 0 0 1.5-1.4l.8-12M10 11v6M14 11v6',
+};
+
+function Icon({ name, className = 'h-5 w-5' }) {
   return (
-    <Tag
-      type={onClick ? 'button' : undefined}
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" className={className} aria-hidden="true">
+      <path d={ICON_PATHS[name]} />
+    </svg>
+  );
+}
+
+function IconButton({ title, icon, onClick, danger = false }) {
+  return (
+    <button
+      type="button"
+      title={title}
+      aria-label={title}
       onClick={onClick}
-      className={`group flex animate-fade-in-up items-center gap-4 rounded-2xl border bg-white px-5 py-4 text-left shadow-theme-xs transition ${
-        highlight ? 'border-brand-200 ring-2 ring-brand-500/10' : 'border-gray-200'
-      } ${onClick ? 'hover:-translate-y-0.5 hover:shadow-theme-md' : ''}`}
+      className={`flex h-8 w-8 items-center justify-center rounded-full text-gray-400 transition ${danger ? 'hover:bg-error-50 hover:text-error-600' : 'hover:bg-gray-100 hover:text-gray-700'}`}
     >
-      <span className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-lg transition-transform group-hover:scale-110 ${tone}`} aria-hidden="true">
-        {icon}
-      </span>
-      <span className="min-w-0">
-        <span className="block truncate text-theme-xs font-medium text-gray-500">{label}</span>
-        <span className={`block text-2xl font-semibold ${highlight ? 'text-brand-600' : 'text-gray-800'}`}>{value ?? 0}</span>
-      </span>
-    </Tag>
+      <Icon name={icon} className="h-4 w-4" />
+    </button>
   );
 }
