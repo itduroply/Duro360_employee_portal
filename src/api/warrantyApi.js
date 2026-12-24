@@ -10,6 +10,7 @@ const CERT_COLUMNS =
   'id, program, dealer_code, dealer_name, customer_type, type_name, type_address1, type_address2, type_address3, ' +
   'type_city, type_state, type_pin, type_mobile, type_email, customer_name, address1, address2, address3, city, state, pin, mobile, email, ' +
   'invoice_no, invoice_date, invoice_value, id_proof_path, invoice_path, status, serial_no, reject_reason, reviewed_at, created_at, ' +
+  'lead_number, linked_architect, linked_influencer, linked_dealer, ' +
   'warranty_certificate_items(product_id, brand, term_years)';
 
 function fail(error) {
@@ -68,8 +69,18 @@ export const warrantyApi = {
     return id;
   },
 
-  async approve(id) {
-    const { data, error } = await supabase.rpc('approve_warranty_certificate', { certificate_id: id });
+  // Leads from the IT project's lead report, read live by the database
+  // (migration 20261224120000_warranty_lead_number.sql).
+  async searchLeads(query) {
+    const { data, error } = await supabase.rpc('warranty_search_leads', { p_query: query ?? '', p_exact: false });
+    fail(error);
+    return data ?? [];
+  },
+
+  // Issues the certificate. The database looks the lead up again and saves its
+  // Linked Architect, Influencer and Dealer as text; they are not printed.
+  async approve(id, leadNumber) {
+    const { data, error } = await supabase.rpc('approve_warranty_certificate', { certificate_id: id, lead_number: leadNumber });
     fail(error);
     return data;
   },

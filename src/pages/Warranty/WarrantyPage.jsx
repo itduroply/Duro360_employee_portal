@@ -11,6 +11,7 @@ import { warrantyApi } from '../../api/warrantyApi';
 import { daysBetween, formatCount, formatDate, formatDateTime } from '../../utils/format.js';
 import { PROGRAMS, STATUS_LABEL, customerTypeLabel, formatRupees, groupByTerm, invoiceDateRange } from '../../utils/warranty.js';
 import { ProgramTag, toRow } from './warrantyRows.jsx';
+import LeadPicker from '../Complaints/LeadPicker.jsx';
 
 function Field({ label, children }) {
   return (
@@ -62,11 +63,14 @@ function ReviewModal({ cert, onClose, onDone }) {
   const [reason, setReason] = useState('');
   const [error, setError] = useState('');
   const [isSaving, setIsSaving] = useState(false);
+  // Lead picked before approval. Its linked names are saved as text, not printed.
+  const [lead, setLead] = useState(null);
 
   useEffect(() => {
     setMode('view');
     setReason('');
     setError('');
+    setLead(null);
   }, [cert?.id]);
 
   if (!cert) return null;
@@ -83,7 +87,7 @@ function ReviewModal({ cert, onClose, onDone }) {
     setError('');
     try {
       if (action === 'approve') {
-        const serial = await warrantyApi.approve(cert.id);
+        const serial = await warrantyApi.approve(cert.id, lead?.lead_code);
         onDone(`Approved. Serial No. ${serial} is now on the certificate.`);
       } else {
         await warrantyApi.reject(cert.id, reason);
@@ -124,7 +128,7 @@ function ReviewModal({ cert, onClose, onDone }) {
         <Button variant="secondary" onClick={() => setMode('reject')} disabled={isSaving}>
           Reject
         </Button>
-        <Button onClick={() => run('approve')} isLoading={isSaving}>
+        <Button onClick={() => run('approve')} isLoading={isSaving} disabled={!lead}>
           Approve and give serial no.
         </Button>
       </>
@@ -201,6 +205,17 @@ function ReviewModal({ cert, onClose, onDone }) {
             </dl>
           </div>
         )}
+        {cert.lead_number && (
+          <div className="rounded-xl bg-gray-50 p-4 sm:col-span-2">
+            <p className="mb-3 text-theme-xs font-semibold uppercase tracking-wider text-gray-400">Lead</p>
+            <dl className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+              <Field label="Lead Number">{cert.lead_number}</Field>
+              <Field label="Linked Architect">{cert.linked_architect}</Field>
+              <Field label="Linked Influencer">{cert.linked_influencer}</Field>
+              <Field label="Linked Dealer">{cert.linked_dealer}</Field>
+            </dl>
+          </div>
+        )}
       </div>
 
       <div className="mt-5">
@@ -235,6 +250,30 @@ function ReviewModal({ cert, onClose, onDone }) {
           </p>
         )}
       </div>
+
+      {pending && mode === 'view' && (
+        <div className="mt-5 rounded-xl border border-gray-200 p-4">
+          <p className="mb-3 text-theme-xs font-semibold uppercase tracking-wider text-gray-400">Lead (needed to approve)</p>
+          <div className="max-w-sm">
+            <LeadPicker
+              id="warranty-lead-number"
+              label="Lead Number"
+              value={lead?.lead_code || ''}
+              onSelect={setLead}
+              search={warrantyApi.searchLeads}
+              disabled={isSaving}
+            />
+          </div>
+          {lead && (
+            <dl className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+              <Field label="Linked Architect">{lead.linked_architect}</Field>
+              <Field label="Linked Influencer">{lead.linked_influencer}</Field>
+              <Field label="Linked Dealer">{lead.linked_dealer}</Field>
+            </dl>
+          )}
+          <p className="mt-3 text-theme-xs text-gray-500">Saved with the certificate. Not printed on it.</p>
+        </div>
+      )}
 
       {mode === 'reject' && (
         <div className="mt-5">
@@ -370,8 +409,8 @@ export default function WarrantyPage() {
         title="Registrations"
         rows={rows}
         tabs={['Pending', 'Issued', 'Rejected', 'All']}
-        searchPlaceholder="Search customer, dealer, invoice"
-        searchFields={['customer_name', 'dealer_name', 'dealer_code', 'invoice_no', 'serial_no', 'city']}
+        searchPlaceholder="Search customer, dealer, invoice, lead"
+        searchFields={['customer_name', 'dealer_name', 'dealer_code', 'invoice_no', 'serial_no', 'city', 'lead_number']}
         columns={columns}
         pageSize={10}
         onRowClick={(r) => {

@@ -4,10 +4,13 @@ import { complaintsApi } from '../../api/complaintsApi';
 
 const SEARCH_DELAY_MS = 300;
 
-// Lead Number for End-Customer complaints: type to search the lead codes in the IT
-// project's lead report, then pick one. Only a picked lead is kept; text that was
-// typed but not picked goes back to the picked lead when the field loses focus.
-export default function LeadPicker({ id, label, value, onSelect, disabled = false }) {
+// Lead Number: type to search the lead codes in the IT project's lead report, then
+// pick one. Only a picked lead is kept; text that was typed but not picked goes back
+// to the picked lead when the field loses focus. Used by End-Customer complaints and,
+// with `search` set to warrantyApi.searchLeads, by certificate approval.
+const searchComplaintLeads = (query) => complaintsApi.searchLeads(query);
+
+export default function LeadPicker({ id, label, value, onSelect, disabled = false, search = searchComplaintLeads }) {
   const [query, setQuery] = useState(value || '');
   const [open, setOpen] = useState(false);
   const [options, setOptions] = useState([]);
@@ -26,8 +29,7 @@ export default function LeadPicker({ id, label, value, onSelect, disabled = fals
     let cancelled = false;
     setState({ loading: true, error: '' });
     const timer = setTimeout(() => {
-      complaintsApi
-        .searchLeads(query.trim())
+      search(query.trim())
         .then((rows) => {
           if (cancelled) return;
           setOptions(rows);
@@ -44,7 +46,7 @@ export default function LeadPicker({ id, label, value, onSelect, disabled = fals
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [query, open]);
+  }, [query, open, search]);
 
   // Close the list on a click outside it.
   useEffect(() => {
