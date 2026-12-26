@@ -32,6 +32,11 @@ export default function DataTable({
       return filters.every((f) => {
         const value = filterValues[f.id];
         if (!value) return true;
+        // A text filter matches part of the field, case ignored.
+        if (f.type === 'text') {
+          const v = value.trim().toLowerCase();
+          return !v || String(row[f.field || f.id] ?? '').toLowerCase().includes(v);
+        }
         return f.match ? f.match(row, value) : row[f.field || f.id] === value;
       });
     });
@@ -66,7 +71,17 @@ export default function DataTable({
                 />
               </div>
             )}
-            {filters.map((filter) => (
+            {filters.map((filter) => filter.type === 'text' ? (
+              <input
+                key={filter.id}
+                type="search"
+                aria-label={filter.label}
+                value={filterValues[filter.id] || ''}
+                onChange={(e) => setFilterValues((v) => ({ ...v, [filter.id]: e.target.value }))}
+                placeholder={filter.label}
+                className={`${CONTROL} px-3 placeholder:text-gray-400 sm:w-40`}
+              />
+            ) : (
               <select
                 key={filter.id}
                 aria-label={filter.label}

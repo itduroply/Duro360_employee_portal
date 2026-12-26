@@ -236,6 +236,12 @@ export default function EdpPanel({ readOnly = false }) {
   const today = todayString();
   const open = useMemo(() => rows.find((r) => r.id === selected) ?? null, [rows, selected]);
 
+  // Selling branch dropdown, built from the requests in the list.
+  const filters = useMemo(() => {
+    const branches = [...new Set(listRows.map((r) => r.branchName).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+    return [{ id: 'branchName', label: 'All selling branches', options: branches }];
+  }, [listRows]);
+
   // Expired is cut out of Approved, so each approved request sits in one tab only.
   const tabMatch = useCallback((row, tab) => {
     if (tab === 'Approved') return row.status === 'Approved' && !isExpired(row, today);
@@ -306,8 +312,9 @@ export default function EdpPanel({ readOnly = false }) {
         rows={rows}
         tabs={['All', 'Pending', 'Approved', 'Expired', 'Rejected', 'Closed']}
         tabMatch={tabMatch}
-        searchPlaceholder="Search dealer, request or requester"
-        searchFields={['dealerName', 'dealerCode', 'ref', 'requesterName']}
+        searchPlaceholder="Search dealer name or code"
+        searchFields={['dealerName', 'dealerCode']}
+        filters={filters}
         columns={columns}
         compact
         empty={{ icon: 'dealers', title: loading ? 'Loading…' : 'No requests yet' }}
