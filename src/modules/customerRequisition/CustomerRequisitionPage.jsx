@@ -8,7 +8,7 @@ import { TABLE_WRAPPER, TABLE, TABLE_HEAD, TH, TABLE_ROW, TD, TABLE_EMPTY } from
 import { useAuth } from '../../context/AuthContext.jsx';
 import { DELETABLE, statusText } from './lib/constants.js';
 import { buildPrintHtml } from './lib/printHtml.js';
-import { activityLog, deleteApplication, getApplication, listApplications, loadAccess, loadPeople } from './api/cvrApi.js';
+import { activityLog, deleteApplication, getApplication, listApplications, listMyApprovals, loadAccess, loadPeople } from './api/cvrApi.js';
 import { Pill } from './ui.jsx';
 import RequisitionForm from './RequisitionForm.jsx';
 import VendorForm from './VendorForm.jsx';
@@ -30,6 +30,10 @@ export default function CustomerRequisitionPage({ partyType = 'Customer' }) {
   const [apps, setApps] = useState([]);
   const [listState, setListState] = useState({ loading: true, error: '' });
   const [search, setSearch] = useState('');
+  // Tabs: 'mine' (my requisitions), 'approvals' (approvers only), 'all' (Super Admin only).
+  const [tab, setTab] = useState('mine');
+  const [approvals, setApprovals] = useState({ rows: [], error: '' });
+  const [approvalFilter, setApprovalFilter] = useState('Pending');
   const [view, setView] = useState({ mode: 'list', record: null });
   const [printHtml, setPrintHtml] = useState('');
   const [history, setHistory] = useState(null); // { title, rows, error, loading }
@@ -84,9 +88,18 @@ export default function CustomerRequisitionPage({ partyType = 'Customer' }) {
   const loadApps = useCallback(async (quiet = false) => {
     if (!quiet) setListState({ loading: true, error: '' });
     try {
-      const [, rows] = await Promise.all([refreshAccess().catch(() => null), listApplications(partyType)]);
+      const [access, rows] = await Promise.all([refreshAccess().catch(() => null), listApplications(partyType)]);
       setApps(rows);
       setListState({ loading: false, error: '' });
+      // My Approvals: only for people set as approvers of this type.
+      const approver = partyType === 'Vendor' ? access?.vendorApprovalType : access?.approvalType;
+      if (approver) {
+        listMyApprovals(partyType)
+          .then((r) => setApprovals({ rows: r, error: '' }))
+          .catch((err) => setApprovals({ rows: [], error: err.message }));
+      } else {
+        setApprovals({ rows: [], error: '' });
+      }
     } catch (err) {
       if (!quiet) setListState({ loading: false, error: err.message });
     }
@@ -102,16 +115,28 @@ export default function CustomerRequisitionPage({ partyType = 'Customer' }) {
   useLiveRefresh('cvr', () => loadApps(true), { enabled: Boolean(session) && view.mode === 'list' });
 
   const isOwn = useCallback((r) => String(r?.submitted_by_user_id) === String(session?.me?.id), [session]);
-  // The Super Admin and approvers open every record; everyone else their own. The database checks this again.
   const myApproval = isVendor ? session?.vendorApprovalType : session?.approvalType;
-  const canEditRecord = useCallback((r) => Boolean(session && r && (session.isSuperAdmin || myApproval || isOwn(r))), [session, myApproval, isOwn]);
+  // Only the creator edits, and only until the first approval. The database checks this again.
+  const canEditRecord = useCallback((r) => Boolean(session && r && isOwn(r) && ['Draft', 'New', 'Submitted', 'Disapproved'].includes(r.status || 'Draft')), [session, isOwn]);
   const canDeleteRecord = useCallback((r) => Boolean(session && r && DELETABLE.includes(r.status) && (session.isSuperAdmin || isOwn(r))), [session, isOwn]);
+
+  // A tab that this person cannot see falls back to My Requisitions.
+  const shownTab = (tab === 'approvals' && !myApproval) || (tab === 'all' && !session?.isSuperAdmin) ? 'mine' : tab;
+  const approvalCounts = useMemo(() => {
+    const c = { Pending: 0, Approved: 0, Rejected: 0 };
+    approvals.rows.forEach((r) => { c[r.my_state] = (c[r.my_state] || 0) + 1; });
+    return c;
+  }, [approvals.rows]);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
-    if (!q) return apps;
-    return apps.filter((r) => [r.app_number, r.party_name, r.category, r.zone, r.vendor_group, r.billing_city, r.vendor_code, r.status, statusText(r.status, partyType)].some((v) => String(v || '').toLowerCase().includes(q)));
-  }, [apps, search, partyType]);
+    const base =
+      shownTab === 'approvals' ? approvals.rows.filter((r) => r.my_state === approvalFilter)
+        : shownTab === 'all' ? apps
+          : apps.filter(isOwn);
+    if (!q) return base;
+    return base.filter((r) => [r.app_number, r.party_name, r.category, r.zone, r.vendor_group, r.billing_city, r.vendor_code, r.submitted_by_name, r.status, statusText(r.status, partyType)].some((v) => String(v || '').toLowerCase().includes(q)));
+  }, [apps, approvals.rows, approvalFilter, shownTab, isOwn, search, partyType]);
 
   const personName = (id) => people.find((p) => String(p.id) === String(id))?.label || '';
 
@@ -121,10 +146,10 @@ export default function CustomerRequisitionPage({ partyType = 'Customer' }) {
     return row;
   }
 
+  // Opens a record: editable for its creator until the first approval, view-only otherwise.
   async function openEdit(id) {
     try {
       const row = await fresh(id);
-      if (!row.can_edit) return notify('You do not have permission to edit this application.', 'error');
       setView({ mode: 'form', record: row });
       window.scrollTo(0, 0);
     } catch (err) {
@@ -279,6 +304,33 @@ export default function CustomerRequisitionPage({ partyType = 'Customer' }) {
       )}
       {listState.error && <Alert variant="error">{listState.error}</Alert>}
 
+      {/* Tabs: My Requisitions for everyone; My Approvals only for approvers of this type; All for the Super Admin. */}
+      {(myApproval || isSuperAdmin) && (
+        <div className="flex flex-wrap items-center gap-1 rounded-2xl border border-gray-200 bg-white p-1 shadow-theme-xs sm:w-fit">
+          {[
+            { key: 'mine', label: isVendor ? 'My Vendor Requisitions' : 'My Requisitions', show: true },
+            { key: 'approvals', label: 'My Approvals', show: Boolean(myApproval), count: approvalCounts.Pending },
+            { key: 'all', label: 'All Requisitions', show: isSuperAdmin },
+          ].filter((t) => t.show).map((t) => (
+            <button
+              key={t.key}
+              type="button"
+              onClick={() => { setTab(t.key); setSearch(''); }}
+              className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-theme-sm font-medium transition ${
+                shownTab === t.key ? 'bg-brand-500 text-white shadow-theme-xs' : 'text-gray-600 hover:bg-gray-100'
+              }`}
+            >
+              {t.label}
+              {t.count > 0 && (
+                <span className={`rounded-full px-1.5 text-[11px] font-semibold leading-5 ${shownTab === t.key ? 'bg-white text-brand-600' : 'bg-brand-500 text-white'}`}>{t.count}</span>
+              )}
+            </button>
+          ))}
+        </div>
+      )}
+
+      {shownTab === 'approvals' && approvals.error && <Alert variant="error">{approvals.error}</Alert>}
+
       <div className={TABLE_WRAPPER}>
         <div className="flex flex-col gap-3 px-5 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-6">
           <div className="relative w-full sm:w-96">
@@ -294,7 +346,26 @@ export default function CustomerRequisitionPage({ partyType = 'Customer' }) {
               className="h-10 w-full rounded-full border border-gray-200 bg-gray-50 pl-11 pr-4 text-theme-sm text-gray-800 placeholder:text-gray-400 focus:border-brand-300 focus:bg-white focus:outline-none focus:ring-3 focus:ring-brand-500/10"
             />
           </div>
-          <span className="rounded-full bg-gray-100 px-3 py-1 text-theme-xs font-medium text-gray-600">{listState.loading ? '–' : `${filtered.length} applications`}</span>
+          <div className="flex flex-wrap items-center gap-2">
+            {shownTab === 'approvals' &&
+              [
+                { key: 'Pending', tone: 'bg-warning-50 text-warning-700 ring-warning-200' },
+                { key: 'Approved', tone: 'bg-success-50 text-success-700 ring-success-200' },
+                { key: 'Rejected', tone: 'bg-error-50 text-error-700 ring-error-200' },
+              ].map((c) => (
+                <button
+                  key={c.key}
+                  type="button"
+                  onClick={() => setApprovalFilter(c.key)}
+                  className={`rounded-full px-3 py-1 text-theme-xs font-semibold transition ${
+                    approvalFilter === c.key ? `${c.tone} ring-1` : 'bg-gray-50 text-gray-500 hover:bg-gray-100'
+                  }`}
+                >
+                  {c.key} · {approvalCounts[c.key] || 0}
+                </button>
+              ))}
+            <span className="rounded-full bg-gray-100 px-3 py-1 text-theme-xs font-medium text-gray-600">{listState.loading ? '–' : `${filtered.length} applications`}</span>
+          </div>
         </div>
 
         <div className="custom-scrollbar overflow-x-auto">
@@ -303,6 +374,7 @@ export default function CustomerRequisitionPage({ partyType = 'Customer' }) {
               <tr>
                 <th className={TH}>App No.</th>
                 <th className={TH}>Party Name</th>
+                {shownTab !== 'mine' && <th className={TH}>Raised By</th>}
                 <th className={TH}>{isVendor ? 'Group' : 'Type'}</th>
                 <th className={TH}>Category</th>
                 <th className={TH}>{isVendor ? 'City' : 'Zone'}</th>
@@ -314,21 +386,30 @@ export default function CustomerRequisitionPage({ partyType = 'Customer' }) {
             <tbody>
               {listState.loading && (
                 <tr>
-                  <td colSpan={8} className={TABLE_EMPTY}>Loading…</td>
+                  <td colSpan={9} className={TABLE_EMPTY}>Loading…</td>
                 </tr>
               )}
               {!listState.loading && filtered.length === 0 && (
                 <tr>
-                  <td colSpan={8} className={TABLE_EMPTY}>{apps.length ? 'No application matches your search.' : (isVendor ? 'No vendor requisitions yet. Click "+ New Vendor" to start.' : 'No applications yet. Click "+ New Application" to get started.')}</td>
+                  <td colSpan={9} className={TABLE_EMPTY}>
+                    {search.trim()
+                      ? 'No application matches your search.'
+                      : shownTab === 'approvals'
+                        ? `No ${approvalFilter.toLowerCase()} approvals.`
+                        : shownTab === 'all'
+                          ? 'No applications yet.'
+                          : isVendor ? 'No vendor requisitions yet. Click "+ New Vendor" to start.' : 'No applications yet. Click "+ New Application" to get started.'}
+                  </td>
                 </tr>
               )}
               {!listState.loading &&
                 filtered.map((r) => {
                   const canEdit = canEditRecord(r);
                   return (
-                    <tr key={r.id} className={`${TABLE_ROW} ${canEdit ? 'cursor-pointer' : ''}`} onClick={() => canEdit && openEdit(r.id)}>
+                    <tr key={r.id} className={`${TABLE_ROW} cursor-pointer`} onClick={() => openEdit(r.id)}>
                       <td className={`${TD} whitespace-nowrap font-mono text-theme-xs text-brand-600`}>{r.app_number || '—'}</td>
                       <td className={`${TD} font-medium text-gray-800`}>{r.party_name || '—'}</td>
+                      {shownTab !== 'mine' && <td className={TD}>{r.submitted_by_name || personName(r.submitted_by_user_id) || '—'}</td>}
                       <td className={TD}>{(isVendor ? r.vendor_group : r.party_type) || '—'}</td>
                       <td className={TD}>
                         <span className="block max-w-[160px] truncate" title={r.category || ''}>{r.category || '—'}</span>
@@ -338,12 +419,19 @@ export default function CustomerRequisitionPage({ partyType = 'Customer' }) {
                       <td className={TD}>
                         <Pill status={r.status || 'Draft'} label={statusText(r.status, partyType)} />
                         {isVendor && r.vendor_code && <span className="mt-0.5 block font-mono text-[11px] text-gray-500">{r.vendor_code}</span>}
+                        {shownTab === 'approvals' && r.my_at && r.my_state !== 'Pending' && (
+                          <span className="mt-0.5 block text-[11px] text-gray-400">You {r.my_state === 'Rejected' ? 'rejected' : 'approved'} {new Date(r.my_at).toLocaleDateString('en-IN')}</span>
+                        )}
                       </td>
                       <td className={TD} onClick={(e) => e.stopPropagation()}>
                         <div className="flex gap-1.5">
                           {!isVendor && <Button variant="secondary" size="sm" title="Print/PDF" onClick={() => print(r.id)}>⎙</Button>}
                           {!isVendor && <Button variant="secondary" size="sm" title="Download Excel" className="!text-[10px] !font-semibold !text-success-600" onClick={() => excel(r.id)}>XLS</Button>}
-                          {canEdit && <Button variant="secondary" size="sm" title="Edit" onClick={() => openEdit(r.id)}>✎</Button>}
+                          {shownTab === 'approvals' && r.my_state === 'Pending' ? (
+                            <Button size="sm" title="Review and approve" onClick={() => openEdit(r.id)}>Review</Button>
+                          ) : (
+                            <Button variant="secondary" size="sm" title={canEdit ? 'Edit' : 'View'} onClick={() => openEdit(r.id)}>{canEdit ? '✎' : '👁'}</Button>
+                          )}
                           {canDeleteRecord(r) && <Button variant="danger" size="sm" title="Delete" onClick={() => remove(r)}>✕</Button>}
                           {isSuperAdmin && <Button variant="secondary" size="sm" title="Activity history" onClick={() => showHistory(r)}>🕘</Button>}
                         </div>

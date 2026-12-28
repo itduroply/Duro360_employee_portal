@@ -1,7 +1,10 @@
-import { useRef } from 'react';
+import { createContext, useContext, useRef } from 'react';
 import { pillTone } from './lib/constants.js';
 
 // Small building blocks of the Customer Requisition screens.
+
+// True inside a form opened view-only: file pickers then only show their files.
+export const ReadOnly = createContext(false);
 
 // Text typed in a text box or text area is turned to upper case (not email,
 // number or date fields), as the HTML does.
@@ -183,8 +186,10 @@ export function openDataUrl(b64) {
 
 // Image / PDF picker that keeps the file as a base64 data URL (stored in the row, as the HTML does).
 // value: { b64, name }. maxBytes rejects bigger files through onReject.
-export function ImagePicker({ title, hint = 'JPG, PNG or PDF', icon = '📄', value, onChange, disabled = false, compact = false, maxBytes, onReject }) {
+export function ImagePicker({ title, hint = 'JPG, PNG or PDF', icon = '📄', value, onChange, disabled: off = false, compact = false, maxBytes, onReject }) {
   const ref = useRef(null);
+  const readOnly = useContext(ReadOnly);
+  const disabled = off || readOnly;
   const has = Boolean(value?.b64);
   async function pick(e) {
     const file = e.target.files?.[0];
@@ -216,9 +221,10 @@ export function ImagePicker({ title, hint = 'JPG, PNG or PDF', icon = '📄', va
       {has && (
         <div className="mt-1.5 flex items-center gap-2">
           {value.b64.startsWith('data:image') && <img src={value.b64} alt="" className="h-9 w-9 rounded border border-gray-200 object-cover" />}
-          <button type="button" onClick={() => openDataUrl(value.b64)} className="min-w-0 max-w-[180px] truncate text-left text-[11px] text-brand-600 hover:underline">
+          {/* A link, not a button: it must still open inside a disabled (view-only) fieldset. */}
+          <a href="#" role="button" onClick={(e) => { e.preventDefault(); openDataUrl(value.b64); }} className="min-w-0 max-w-[180px] truncate text-left text-[11px] text-brand-600 hover:underline">
             {value.name || 'View file'}
-          </button>
+          </a>
           {!disabled && (
             <button type="button" onClick={() => onChange({ b64: '', name: '' })} title="Remove" className="px-1 text-theme-sm text-error-500">
               ✕

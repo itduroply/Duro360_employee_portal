@@ -55,6 +55,9 @@ export async function loadPeople() {
 // partyType: 'Customer' or 'Vendor'.
 export const listApplications = async (partyType = 'Customer') => (await rpc('cvr_list', { p_party_type: partyType }, 'Could not load applications: ')) ?? [];
 
+// Records an approver of this type acts on: my_state 'Pending', 'Approved' or 'Rejected'.
+export const listMyApprovals = async (partyType = 'Customer') => (await rpc('cvr_my_approvals', { p_party_type: partyType }, 'Could not load your approvals: ')) ?? [];
+
 // The full record, with `actions`, `can_edit` and `can_delete` for the signed-in person.
 export const getApplication = (id) => rpc('cvr_get', { p_id: Number(id) }, 'Could not load the record: ');
 

@@ -4,14 +4,14 @@ import { CUSTOMER_CATS, CONSTITUTIONS, GST_STATES, MARKETS, OFFICE_USE_STATUSES,
 import { ROW, MAX_ROWS, emptyForm, formFromRecord, paymentTermsText, recordFromForm, validate } from './lib/formModel.js';
 import { approveApplication, completeApplication, disapproveApplication, saveApplication } from './api/cvrApi.js';
 import ApprovalStepper from './ApprovalStepper.jsx';
-import { AREA, AddButton, Card, Check, DynTable, FIELD, FIELD_ERR, FIELD_OK, Field, ImagePicker, Pill, RadioRow, up } from './ui.jsx';
+import { AREA, AddButton, Card, Check, DynTable, FIELD, FIELD_ERR, FIELD_OK, Field, ImagePicker, Pill, RadioRow, ReadOnly, up } from './ui.jsx';
 import OfficeUseSection from './OfficeUseSection.jsx';
 
 const ROW_LIMIT_TEXT = { sig: 'Max 5 signatories', ship: 'Max 5 shipping addresses', cheque: 'Max 2 cheques', ref: 'Max 3 references' };
 
 // The New / Edit Application screen. `record` is null for a new application.
 export default function RequisitionForm({ record, session, people, onBack, onSaved, onPrint, onExcel, notify }) {
-  const { me, isSuperAdmin, approvalType } = session;
+  const { me, isSuperAdmin } = session;
   const [f, setF] = useState(() => (record ? formFromRecord(record) : emptyForm(me.id)));
   const [errors, setErrors] = useState({});
   const [busy, setBusy] = useState('');
@@ -21,7 +21,12 @@ export default function RequisitionForm({ record, session, people, onBack, onSav
   const isC = f.party_type === 'Customer';
   // Worked out by the database for this person and this record's current step.
   const actions = record?.actions || {};
-  const showErp = isEdit && (approvalType === 'C-EDP-L1' || isSuperAdmin);
+  // Only the creator edits, and only until the first approval (can_edit from the database).
+  const readOnly = isEdit && !record.can_edit;
+  // A submitted request is changed with Submit; only Draft can be saved as Draft.
+  const canDraft = !isEdit || ['Draft', 'New', 'Disapproved'].includes(record.status || 'Draft');
+  // EDP types the ERP Code when it marks the request Complete.
+  const showErp = isEdit && Boolean(actions.complete);
   const showOfficeUse = isEdit && OFFICE_USE_STATUSES.includes(record.status || '');
 
   const set = (k, v) => {
@@ -98,26 +103,36 @@ export default function RequisitionForm({ record, session, people, onBack, onSav
       <div className="sticky top-0 z-10 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-gray-200 bg-white/95 px-4 py-3 shadow-theme-xs backdrop-blur">
         <div className="flex flex-wrap items-center gap-3">
           <Button variant="secondary" size="sm" onClick={onBack}>← Back</Button>
-          <h2 className="text-base font-semibold text-gray-800">{isEdit ? 'Edit Application' : 'New Application'}</h2>
+          <h2 className="text-base font-semibold text-gray-800">{!isEdit ? 'New Application' : readOnly ? 'View Application' : 'Edit Application'}</h2>
           {record?.app_number && <span className="rounded-md bg-brand-50 px-2 py-0.5 font-mono text-theme-xs font-semibold text-brand-700">{record.app_number}</span>}
           {isEdit && <Pill status={record.status} label={statusText(record.status, record.party_type)} />}
         </div>
         <div className="flex flex-wrap gap-2">
-          <Button variant="secondary" size="sm" onClick={() => save('Draft')} isLoading={busy === 'Draft'} disabled={Boolean(busy)}>Save Draft</Button>
+          {!readOnly && canDraft && <Button variant="secondary" size="sm" onClick={() => save('Draft')} isLoading={busy === 'Draft'} disabled={Boolean(busy)}>Save Draft</Button>}
           {isEdit && <Button variant="secondary" size="sm" onClick={() => onPrint(record.id)}>⎙ Print</Button>}
           {isEdit && <Button variant="secondary" size="sm" className="!text-success-600" onClick={() => onExcel(record.id)}>⬇ Excel</Button>}
-          <Button size="sm" onClick={() => save('Submitted')} isLoading={busy === 'Submitted'} disabled={Boolean(busy)}>Submit Application</Button>
+          {!readOnly && <Button size="sm" onClick={() => save('Submitted')} isLoading={busy === 'Submitted'} disabled={Boolean(busy)}>{isEdit && record.status === 'Submitted' ? 'Save & Resubmit' : 'Submit Application'}</Button>}
         </div>
       </div>
 
       {isEdit && <ApprovalStepper record={record} />}
 
-      {session.missingApprovers?.length > 0 && (
+      {readOnly && (
+        <div className="rounded-xl border border-gray-200 bg-gray-50 px-4 py-2.5 text-theme-sm text-gray-600">
+          👁 View only. {String(record.submitted_by_user_id) === String(me.id)
+            ? 'This request has been approved at a step, so it can no longer be edited.'
+            : 'Only the person who created this request can edit it.'}
+        </div>
+      )}
+
+      {!readOnly && session.missingApprovers?.length > 0 && (
         <div className="rounded-xl border border-warning-500 bg-warning-50 p-3 text-theme-sm text-gray-700">
           No approver is set up for: {session.missingApprovers.join(', ')}. You can save a draft, but you cannot submit until the Super Admin adds them.
         </div>
       )}
 
+      <ReadOnly.Provider value={readOnly}>
+      <fieldset disabled={readOnly} className="contents">
       {/* 1. Party & Basic */}
       <Card num="1" title="Party & Basic Information">
         <div className="mb-3.5 grid grid-cols-1 gap-4 md:grid-cols-3">
@@ -549,6 +564,8 @@ export default function RequisitionForm({ record, session, people, onBack, onSav
           <textarea rows={3} className={`${AREA} ${FIELD_OK}`} placeholder="Any additional remarks…" value={f.remarks} onChange={text('remarks')} />
         </Field>
       </Card>
+      </fieldset>
+      </ReadOnly.Provider>
 
       {showOfficeUse && <OfficeUseSection record={record} people={people} canEdit={isSuperAdmin} notify={notify} />}
 
@@ -563,24 +580,28 @@ export default function RequisitionForm({ record, session, people, onBack, onSav
       )}
 
       {isEdit && (actions.approve || actions.disapprove || actions.complete) && (
-        <div className="rounded-2xl border-2 border-brand-500 bg-brand-25 p-4">
-          <p className="mb-2.5 text-theme-sm font-bold text-brand-600">Approval Action ({STEP_NAME[actions.type] || actions.type})</p>
-          <Field label="Remark (optional)" className="mb-3">
-            <textarea rows={2} className={`${AREA} ${FIELD_OK}`} placeholder="Add remark if any…" value={remark} onChange={(e) => setRemark(up(e.target.value))} />
-          </Field>
-          <div className="flex flex-wrap gap-2.5">
-            {actions.approve && <Button size="sm" className="!bg-success-600 hover:!bg-success-700" onClick={() => act('approve')} isLoading={busy === 'approve'} disabled={Boolean(busy)}>✓ Approve</Button>}
-            {actions.disapprove && <Button size="sm" variant="danger" onClick={() => act('disapprove')} isLoading={busy === 'disapprove'} disabled={Boolean(busy)}>✗ Disapprove</Button>}
-            {actions.complete && <Button size="sm" onClick={() => act('complete')} isLoading={busy === 'complete'} disabled={Boolean(busy)}>✔ Mark Complete</Button>}
+        <div className="rounded-2xl border border-brand-300 bg-brand-25 px-4 py-3">
+          <p className="mb-2 text-theme-sm font-semibold text-brand-600">Approval Action ({STEP_NAME[actions.type] || actions.type})</p>
+          {/* 3 columns: remark takes 2, the buttons sit in the third on the right. */}
+          <div className="grid grid-cols-1 items-center gap-3 md:grid-cols-3">
+            <input className={`${FIELD} ${FIELD_OK} md:col-span-2`} placeholder="Remark (optional)" value={remark} onChange={(e) => setRemark(up(e.target.value))} />
+            <div className="flex flex-wrap justify-end gap-2">
+              {actions.approve && <Button size="sm" className="!bg-success-600 hover:!bg-success-700" onClick={() => act('approve')} isLoading={busy === 'approve'} disabled={Boolean(busy)}>✓ Approve</Button>}
+              {actions.complete && <Button size="sm" onClick={() => act('complete')} isLoading={busy === 'complete'} disabled={Boolean(busy)}>✔ Complete</Button>}
+              {actions.disapprove && <Button size="sm" variant="danger" onClick={() => act('disapprove')} isLoading={busy === 'disapprove'} disabled={Boolean(busy)}>✗ Reject</Button>}
+              <Button size="sm" variant="secondary" onClick={onBack} disabled={Boolean(busy)}>Cancel</Button>
+            </div>
           </div>
         </div>
       )}
 
+      {!(readOnly && (actions.approve || actions.disapprove || actions.complete)) && (
       <div className="flex flex-wrap justify-end gap-2.5">
-        <Button variant="secondary" onClick={onBack}>Cancel</Button>
-        <Button variant="secondary" onClick={() => save('Draft')} isLoading={busy === 'Draft'} disabled={Boolean(busy)}>Save Draft</Button>
-        <Button onClick={() => save('Submitted')} isLoading={busy === 'Submitted'} disabled={Boolean(busy)}>Submit Application</Button>
+        <Button variant="secondary" onClick={onBack}>{readOnly ? '← Back' : 'Cancel'}</Button>
+        {!readOnly && canDraft && <Button variant="secondary" onClick={() => save('Draft')} isLoading={busy === 'Draft'} disabled={Boolean(busy)}>Save Draft</Button>}
+        {!readOnly && <Button onClick={() => save('Submitted')} isLoading={busy === 'Submitted'} disabled={Boolean(busy)}>{isEdit && record.status === 'Submitted' ? 'Save & Resubmit' : 'Submit Application'}</Button>}
       </div>
+      )}
     </div>
   );
 }

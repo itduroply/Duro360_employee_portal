@@ -3,7 +3,7 @@ import Button from '../../components/common/Button.jsx';
 import { GST_STATES, ENTERPRISE_TYPES, MSME_CATEGORIES, TDS_SECTIONS, TDS_TYPES, VENDOR_CATS, VENDOR_GROUPS, VENDOR_GST_CATEGORIES } from './lib/constants.js';
 import { MAX_ROWS, ROW, SECTION_FIELDS, emptyVendor, validateVendor, vendorFromRecord, vendorRecord } from './lib/vendorModel.js';
 import { approveApplication, completeVendor, disapproveApplication, saveApplication } from './api/cvrApi.js';
-import { DynTable, ImagePicker, up } from './ui.jsx';
+import { DynTable, ImagePicker, ReadOnly, up } from './ui.jsx';
 import ApprovalStepper from './ApprovalStepper.jsx';
 
 // ── compact form pieces, used only on this form ─────────────────────
@@ -112,6 +112,10 @@ export default function VendorForm({ record, session, people, onBack, onSaved, n
 
   const isEdit = Boolean(record);
   const actions = record?.actions || {};
+  // Only the creator edits, and only until the first approval (can_edit from the database).
+  const readOnly = isEdit && !record.can_edit;
+  const canDraft = !isEdit || ['Draft', 'New', 'Disapproved'].includes(record.status || 'Draft');
+  const mine = isEdit && String(record.submitted_by_user_id) === String(session.me?.id);
   const missing = session.vendorMissingApprovers || [];
   const reg = f.gst_status === 'Registered';
   const msme = f.msme_registered === 'Yes';
@@ -195,13 +199,21 @@ export default function VendorForm({ record, session, people, onBack, onSaved, n
     <div className="pb-2">
       {isEdit && <div className="mb-4"><ApprovalStepper record={record} /></div>}
 
-      {missing.length > 0 && (
+      {readOnly && (
+        <div className="mb-4 rounded-xl border border-gray-200 bg-gray-50 px-4 py-2.5 text-[13px] text-gray-600">
+          👁 View only. {mine ? 'This request has been approved at a step, so it can no longer be edited.' : 'Only the person who created this request can edit it.'}
+        </div>
+      )}
+
+      {!readOnly && missing.length > 0 && (
         <div className="mb-4 rounded-xl border border-warning-300 bg-warning-50 px-4 py-3 text-[13px] text-warning-800">
           No approver is set up for: {missing.join(', ')}. You can save a draft, but you cannot submit until the Super Admin adds them.
         </div>
       )}
 
       <div className="flex min-w-0 flex-col gap-4">
+          <ReadOnly.Provider value={readOnly}>
+          <fieldset disabled={readOnly} className="contents">
           <div className="scroll-mt-24" id="vf-basic">
             <Section icon="🏢" title="Party & Basic Information">
               <div className={GRID}>
@@ -475,43 +487,45 @@ export default function VendorForm({ record, session, people, onBack, onSaved, n
               <textarea rows={2} className={`${INP} ${OK} h-auto resize-none py-2`} placeholder="Anything the approvers should know" value={f.remarks} onChange={text('remarks')} />
             </Section>
           </div>
+          </fieldset>
+          </ReadOnly.Provider>
 
           {isEdit && (actions.approve || actions.disapprove || actions.complete) && (
-            <section className="rounded-2xl border-2 border-brand-300 bg-brand-25 p-5">
-              <h3 className="mb-3 text-[14px] font-semibold text-brand-700">{actions.complete ? 'EDP: add the Vendor Code' : 'Accounts approval'}</h3>
-              <div className={GRID}>
+            <section className="rounded-2xl border border-brand-300 bg-brand-25 px-4 py-3">
+              <h3 className="mb-2 text-[13.5px] font-semibold text-brand-700">{actions.complete ? 'EDP: add the Vendor Code' : 'Accounts approval'}</h3>
+              {/* 3 columns: the inputs take 2, the buttons sit in the third on the right. */}
+              <div className="grid grid-cols-1 items-center gap-3 md:grid-cols-3">
                 {actions.complete && (
-                  <F label="Vendor Code" req>
-                    <input className={`${INP} ${OK}`} maxLength={30} placeholder="Final vendor code" value={vendorCode} onChange={(e) => setVendorCode(up(e.target.value))} />
-                  </F>
+                  <input className={`${INP} ${OK}`} maxLength={30} placeholder="Vendor Code *" value={vendorCode} onChange={(e) => setVendorCode(up(e.target.value))} />
                 )}
-                <F label="Remark (optional)" span={actions.complete ? 3 : 4}>
-                  <input className={`${INP} ${OK}`} placeholder="Add a remark if needed" value={remark} onChange={(e) => setRemark(up(e.target.value))} />
-                </F>
-              </div>
-              <div className="mt-4 flex flex-wrap gap-2">
-                {actions.approve && <Button size="sm" className="!bg-success-600 hover:!bg-success-700" onClick={() => act('approve')} isLoading={busy === 'approve'} disabled={Boolean(busy)}>✓ Approve</Button>}
-                {actions.complete && <Button size="sm" onClick={() => act('complete')} isLoading={busy === 'complete'} disabled={Boolean(busy)}>✔ Mark Complete</Button>}
-                {actions.disapprove && <Button size="sm" variant="danger" onClick={() => act('disapprove')} isLoading={busy === 'disapprove'} disabled={Boolean(busy)}>✗ Disapprove</Button>}
+                <input className={`${INP} ${OK} ${actions.complete ? '' : 'md:col-span-2'}`} placeholder="Remark (optional)" value={remark} onChange={(e) => setRemark(up(e.target.value))} />
+                <div className="flex flex-wrap justify-end gap-2">
+                  {actions.approve && <Button size="sm" className="!bg-success-600 hover:!bg-success-700" onClick={() => act('approve')} isLoading={busy === 'approve'} disabled={Boolean(busy)}>✓ Approve</Button>}
+                  {actions.complete && <Button size="sm" onClick={() => act('complete')} isLoading={busy === 'complete'} disabled={Boolean(busy)}>✔ Complete</Button>}
+                  {actions.disapprove && <Button size="sm" variant="danger" onClick={() => act('disapprove')} isLoading={busy === 'disapprove'} disabled={Boolean(busy)}>✗ Reject</Button>}
+                  <Button size="sm" variant="secondary" onClick={onBack} disabled={Boolean(busy)}>Cancel</Button>
+                </div>
               </div>
             </section>
           )}
       </div>
 
-      {/* Sticky actions */}
+      {/* Sticky actions (an approver uses the approval box instead) */}
+      {!(readOnly && (actions.approve || actions.disapprove || actions.complete)) && (
       <div className="sticky bottom-4 z-20 mt-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-gray-200 bg-white/90 px-4 py-3 shadow-theme-lg backdrop-blur">
-        <div className="flex min-w-[160px] items-center gap-3">
+        <div className={`flex min-w-[160px] items-center gap-3 ${readOnly ? 'invisible' : ''}`}>
           <div className="h-1.5 w-24 overflow-hidden rounded-full bg-gray-100">
             <div className="h-full rounded-full bg-brand-500 transition-all duration-500" style={{ width: `${progress}%` }} />
           </div>
           <p className="text-[12.5px] text-gray-500"><span className="font-semibold text-gray-800">{progress}%</span> required filled</p>
         </div>
         <div className="ml-auto flex gap-2">
-          <Button variant="secondary" size="sm" onClick={onBack} disabled={Boolean(busy)}>Cancel</Button>
-          <Button variant="secondary" size="sm" onClick={() => save('Draft')} isLoading={busy === 'Draft'} disabled={Boolean(busy)}>Save Draft</Button>
-          <Button size="sm" onClick={() => save('Submitted')} isLoading={busy === 'Submitted'} disabled={Boolean(busy)}>Submit for Approval</Button>
+          <Button variant="secondary" size="sm" onClick={onBack} disabled={Boolean(busy)}>{readOnly ? '← Back' : 'Cancel'}</Button>
+          {!readOnly && canDraft && <Button variant="secondary" size="sm" onClick={() => save('Draft')} isLoading={busy === 'Draft'} disabled={Boolean(busy)}>Save Draft</Button>}
+          {!readOnly && <Button size="sm" onClick={() => save('Submitted')} isLoading={busy === 'Submitted'} disabled={Boolean(busy)}>{isEdit && record.status === 'Submitted' ? 'Save & Resubmit' : 'Submit for Approval'}</Button>}
         </div>
       </div>
+      )}
     </div>
   );
 }
