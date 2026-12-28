@@ -586,9 +586,9 @@ export default function RequisitionForm({ record, session, people, onBack, onSav
           <div className="grid grid-cols-1 items-center gap-3 md:grid-cols-3">
             <input className={`${FIELD} ${FIELD_OK} md:col-span-2`} placeholder="Remark (optional)" value={remark} onChange={(e) => setRemark(up(e.target.value))} />
             <div className="flex flex-wrap justify-end gap-2">
-              {actions.approve && <Button size="sm" className="!bg-success-600 hover:!bg-success-700" onClick={() => act('approve')} isLoading={busy === 'approve'} disabled={Boolean(busy)}>✓ Approve</Button>}
-              {actions.complete && <Button size="sm" onClick={() => act('complete')} isLoading={busy === 'complete'} disabled={Boolean(busy)}>✔ Complete</Button>}
-              {actions.disapprove && <Button size="sm" variant="danger" onClick={() => act('disapprove')} isLoading={busy === 'disapprove'} disabled={Boolean(busy)}>✗ Reject</Button>}
+              {actions.approve && <Button size="sm" className="!bg-success-600 hover:!bg-success-700" onClick={() => act('approve')} isLoading={busy === 'approve'} disabled={Boolean(busy)}>Approve</Button>}
+              {actions.complete && <Button size="sm" onClick={() => act('complete')} isLoading={busy === 'complete'} disabled={Boolean(busy)}>Complete</Button>}
+              {actions.disapprove && <Button size="sm" variant="danger" onClick={() => act('disapprove')} isLoading={busy === 'disapprove'} disabled={Boolean(busy)}>Reject</Button>}
               <Button size="sm" variant="secondary" onClick={onBack} disabled={Boolean(busy)}>Cancel</Button>
             </div>
           </div>
