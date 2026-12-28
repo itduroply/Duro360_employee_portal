@@ -11,10 +11,11 @@ export const SIDEBAR_FEATURES = [
   // Schemes hidden for now (sidebar, Users permissions, route, Reports). Restore all four to bring it back.
   // { key: 'schemes', label: 'Schemes', path: 'schemes', implemented: true },
   { key: 'dealerUnlocking', label: 'Dealer Unlocking', path: 'dealer-unlocking', implemented: true },
-  // Customer / Vendor requisition (cvr_applications). Assignable in Users; one permission opens both.
+  // Customer / Vendor requisition (cvr_applications). Each page is its own permission in Users
+  // (assignChildren): cvrCustomer, cvrVendor. The old 'customerRequisition' key still opens both.
   // Approvers are set by the Super Admin inside each page (app_approval_routing).
   {
-    key: 'customerRequisition', label: 'Customer/Vendor Requisition', path: 'customer-requisition', implemented: true,
+    key: 'customerRequisition', label: 'Customer/Vendor Requisition', path: 'customer-requisition', implemented: true, assignChildren: true,
     children: [
       { key: 'cvrCustomer', label: 'Customer Requisition', path: 'customer-requisition/customer', implemented: true },
       { key: 'cvrVendor', label: 'Vendor Requisition', path: 'customer-requisition/vendor', implemented: true },
@@ -71,9 +72,26 @@ export const DEALER_FEATURES = [
 ];
 
 
-export const ASSIGNABLE_ADMIN_PERMISSIONS = SIDEBAR_FEATURES.filter((item) => !item.alwaysVisible).map(
-  ({ key, label }) => ({ key, label })
+// A feature with assignChildren is given page by page: each child is its own permission.
+export const ASSIGNABLE_ADMIN_PERMISSIONS = SIDEBAR_FEATURES.filter((item) => !item.alwaysVisible).flatMap((item) =>
+  item.assignChildren ? item.children.map(({ key, label }) => ({ key, label })) : [{ key: item.key, label: item.label }]
 );
+
+// Old permission keys that stand for all the pages of a feature.
+const LEGACY_ALL_CHILDREN = { customerRequisition: true };
+
+// The pages of an assignChildren feature this person may open.
+function allowedChildren(item, permissions) {
+  if (LEGACY_ALL_CHILDREN[item.key] && permissions.includes(item.key)) return item.children;
+  return item.children.filter((child) => permissions.includes(child.key));
+}
+
+// Customer/Vendor Requisition: which pages a person may open (the Super Admin: both).
+export function cvrPages(role, permissions = []) {
+  const item = SIDEBAR_FEATURES.find((f) => f.key === 'customerRequisition');
+  const pages = role === 'SUPERADMIN' ? item.children : allowedChildren(item, permissions);
+  return { customer: pages.some((c) => c.key === 'cvrCustomer'), vendor: pages.some((c) => c.key === 'cvrVendor') };
+}
  
 export function getSidebarForRole(role, { permissions = [], simulatorEnabled = true } = {}) {
   if (role === 'DEALER') return DEALER_FEATURES;
@@ -82,7 +100,13 @@ export function getSidebarForRole(role, { permissions = [], simulatorEnabled = t
   const items =
     role === 'SUPERADMIN'
       ? SIDEBAR_FEATURES
-      : SIDEBAR_FEATURES.filter((item) => item.alwaysVisible || permissions.includes(item.key));
+      : SIDEBAR_FEATURES.flatMap((item) => {
+          if (item.assignChildren) {
+            const children = allowedChildren(item, permissions);
+            return children.length ? [{ ...item, children }] : [];
+          }
+          return item.alwaysVisible || permissions.includes(item.key) ? [item] : [];
+        });
 
   return items.filter((item) => item.key !== 'simulator' || simulatorEnabled);
 }

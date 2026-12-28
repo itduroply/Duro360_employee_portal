@@ -51,9 +51,15 @@ export const TDS_SECTIONS = ["None", "TD01-COM-TDS FOR MATS. PURCHASE-194Q@0.1%"
 
 export const MSME_CATEGORIES = ['Micro Enterprise', 'Small Enterprise', 'Medium Enterprise', 'Others'];
 
-// Vendor statuses read better with these words. The stored status stays the same.
+// Statuses read better as the step that is waiting. The stored status stays the same.
+// Customer: MIS -> VP -> Accounts -> EDP. Vendor: Accounts -> EDP.
+const CUSTOMER_STATUS_TEXT = { Submitted: 'Pending MIS', 'MIS-L1 Approved': 'Pending VP', 'VP Approved': 'Pending Accounts', 'ACC-L1 Approved': 'Pending EDP' };
 const VENDOR_STATUS_TEXT = { Submitted: 'Pending Accounts', 'ACC-L1 Approved': 'Pending EDP' };
 export function statusText(status, partyType) {
-  if (partyType === 'Vendor') return VENDOR_STATUS_TEXT[status] || status || 'Draft';
-  return status || 'Draft';
+  if (/^Accounts L\d+ Approved$/.test(status || '')) return 'Pending Accounts';
+  const words = partyType === 'Vendor' ? VENDOR_STATUS_TEXT : CUSTOMER_STATUS_TEXT;
+  return words[status] || status || 'Draft';
 }
+
+// The step name of an approval type, for the approval panel.
+export const STEP_NAME = { 'C-MIS-L1': 'MIS', 'C-VP': 'VP', 'C-ACC-L1': 'Accounts', 'C-EDP-L1': 'EDP', 'V-ACC': 'Accounts', 'V-EDP': 'EDP' };

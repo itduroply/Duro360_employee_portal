@@ -60,6 +60,12 @@ export default function CustomerRequisitionPage({ partyType = 'Customer' }) {
           setBoot({ loading: false, error: 'You have not been given access to Customer/Vendor Requisition. Contact the administrator.' });
           return;
         }
+        // Customer and Vendor are given separately. (Before the split SQL runs, both flags are missing: allow.)
+        const typeOk = partyType === 'Vendor' ? access.canVendor : access.canCustomer;
+        if (typeOk === false) {
+          setBoot({ loading: false, error: `You have not been given access to ${partyType} Requisition. Contact the administrator.` });
+          return;
+        }
         const list = await loadPeople().catch(() => []);
         if (cancelled) return;
         setPeople(list);
@@ -124,6 +130,22 @@ export default function CustomerRequisitionPage({ partyType = 'Customer' }) {
     } catch (err) {
       notify(err.message, 'error');
     }
+  }
+
+  // After a submit or a decision: show the request again, with its stepper. Otherwise the list.
+  async function afterSave(id) {
+    if (id) {
+      try {
+        const row = await fresh(id);
+        setView({ mode: 'form', record: row });
+        window.scrollTo(0, 0);
+        loadApps(true);
+        return;
+      } catch {
+        // fall through to the list
+      }
+    }
+    setView({ mode: 'list', record: null });
   }
 
   function openNew() {
@@ -204,13 +226,13 @@ export default function CustomerRequisitionPage({ partyType = 'Customer' }) {
     return (
       <>
         <VendorForm
-          key={view.record?.id ?? 'new'}
+          key={view.record ? `${view.record.id}-${view.record.status}` : 'new'}
           record={view.record}
           session={session}
           people={people}
           notify={notify}
           onBack={() => setView({ mode: 'list', record: null })}
-          onSaved={() => setView({ mode: 'list', record: null })}
+          onSaved={afterSave}
         />
         {toastStack}
       </>
@@ -221,13 +243,13 @@ export default function CustomerRequisitionPage({ partyType = 'Customer' }) {
     return (
       <>
         <RequisitionForm
-          key={view.record?.id ?? 'new'}
+          key={view.record ? `${view.record.id}-${view.record.status}` : 'new'}
           record={view.record}
           session={session}
           people={people}
           notify={notify}
           onBack={() => setView({ mode: 'list', record: null })}
-          onSaved={() => setView({ mode: 'list', record: null })}
+          onSaved={afterSave}
           onPrint={print}
           onExcel={excel}
         />

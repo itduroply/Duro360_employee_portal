@@ -4,6 +4,7 @@ import ProtectedRoute from './ProtectedRoute.jsx';
 import PageLoader from '../components/common/PageLoader.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
 import { roleHome } from './roleHome.js';
+import { cvrPages } from '../components/Sidebar/sidebarConfig.js';
 
 const EmployeeLogin = lazy(() => import('../pages/Login/EmployeeLogin.jsx'));
 const EmailLinkLanding = lazy(() => import('../pages/EmailLinks/EmailLinkLanding.jsx'));
@@ -66,8 +67,8 @@ function moduleRoutes() {
     <Route key="outstanding" path="outstanding" element={<OutstandingPage />} />,
     // <Route key="schemes" path="schemes" element={<SchemesPage />} />,
     <Route key="dealer-unlocking" path="dealer-unlocking" element={<CreditApprovalPage />} />,
-    // Customer/Vendor Requisition: one page per submenu item; "customer-requisition" alone opens Customer.
-    <Route key="customer-requisition" path="customer-requisition" element={<Navigate to="customer" replace />} />,
+    // Customer/Vendor Requisition: one page per submenu item; "customer-requisition" alone opens the first one this person may use.
+    <Route key="customer-requisition" path="customer-requisition" element={<CvrHome />} />,
     <Route key="customer-requisition-customer" path="customer-requisition/customer" element={<CustomerRequisitionPage key="Customer" partyType="Customer" />} />,
     <Route key="customer-requisition-vendor" path="customer-requisition/vendor" element={<CustomerRequisitionPage key="Vendor" partyType="Vendor" />} />,
     <Route key="it-peripherals" path="it-peripherals" element={<ItPeripheralsPage />} />,
@@ -232,4 +233,11 @@ export default function AppRoutes() {
       </Routes>
     </Suspense>
   );
+}
+
+// Customer/Vendor Requisition with no page named: Customer if allowed, else Vendor.
+function CvrHome() {
+  const { user } = useAuth();
+  const pages = cvrPages(user?.roles?.[0], user?.permissions || []);
+  return <Navigate to={pages.customer || !pages.vendor ? 'customer' : 'vendor'} replace />;
 }

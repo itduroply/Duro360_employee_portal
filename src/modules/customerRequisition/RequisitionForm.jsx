@@ -1,8 +1,9 @@
 import { useState } from 'react';
 import Button from '../../components/common/Button.jsx';
-import { CUSTOMER_CATS, CONSTITUTIONS, ENTERPRISE_TYPES, GST_STATES, MARKETS, OFFICE_USE_STATUSES, SELLING_BRANCHES, ZONES } from './lib/constants.js';
+import { CUSTOMER_CATS, CONSTITUTIONS, GST_STATES, MARKETS, OFFICE_USE_STATUSES, SELLING_BRANCHES, STEP_NAME, ZONES, statusText } from './lib/constants.js';
 import { ROW, MAX_ROWS, emptyForm, formFromRecord, paymentTermsText, recordFromForm, validate } from './lib/formModel.js';
 import { approveApplication, completeApplication, disapproveApplication, saveApplication } from './api/cvrApi.js';
+import ApprovalStepper from './ApprovalStepper.jsx';
 import { AREA, AddButton, Card, Check, DynTable, FIELD, FIELD_ERR, FIELD_OK, Field, ImagePicker, Pill, RadioRow, up } from './ui.jsx';
 import OfficeUseSection from './OfficeUseSection.jsx';
 
@@ -18,7 +19,6 @@ export default function RequisitionForm({ record, session, people, onBack, onSav
 
   const isEdit = Boolean(record);
   const isC = f.party_type === 'Customer';
-  const isV = f.party_type === 'Vendor';
   // Worked out by the database for this person and this record's current step.
   const actions = record?.actions || {};
   const showErp = isEdit && (approvalType === 'C-EDP-L1' || isSuperAdmin);
@@ -57,9 +57,10 @@ export default function RequisitionForm({ record, session, people, onBack, onSav
     }
     setBusy(status);
     try {
-      await saveApplication({ id: record?.id, data: recordFromForm(f), status });
+      const res = await saveApplication({ id: record?.id, data: recordFromForm(f), status });
       notify(status === 'Draft' ? 'Draft saved successfully' : 'Application submitted successfully', 'success');
-      onSaved();
+      // Submitted: stay on the request so the requester sees the approval stepper.
+      onSaved(status === 'Submitted' ? res?.id ?? record?.id : null);
     } catch (err) {
       notify(err.message, 'error');
     } finally {
@@ -80,7 +81,7 @@ export default function RequisitionForm({ record, session, people, onBack, onSav
         await completeApplication(record.id, f.erp_code);
         notify('Approved successfully', 'success');
       }
-      onSaved();
+      onSaved(record.id);
     } catch (err) {
       notify(err.message, 'error');
     } finally {
@@ -99,7 +100,7 @@ export default function RequisitionForm({ record, session, people, onBack, onSav
           <Button variant="secondary" size="sm" onClick={onBack}>← Back</Button>
           <h2 className="text-base font-semibold text-gray-800">{isEdit ? 'Edit Application' : 'New Application'}</h2>
           {record?.app_number && <span className="rounded-md bg-brand-50 px-2 py-0.5 font-mono text-theme-xs font-semibold text-brand-700">{record.app_number}</span>}
-          {isEdit && <Pill status={record.status} />}
+          {isEdit && <Pill status={record.status} label={statusText(record.status, record.party_type)} />}
         </div>
         <div className="flex flex-wrap gap-2">
           <Button variant="secondary" size="sm" onClick={() => save('Draft')} isLoading={busy === 'Draft'} disabled={Boolean(busy)}>Save Draft</Button>
@@ -109,33 +110,17 @@ export default function RequisitionForm({ record, session, people, onBack, onSav
         </div>
       </div>
 
+      {isEdit && <ApprovalStepper record={record} />}
+
       {session.missingApprovers?.length > 0 && (
         <div className="rounded-xl border border-warning-500 bg-warning-50 p-3 text-theme-sm text-gray-700">
           No approver is set up for: {session.missingApprovers.join(', ')}. You can save a draft, but you cannot submit until the Super Admin adds them.
         </div>
       )}
 
-      {/* Legend */}
-      <div className="flex flex-wrap gap-4 px-1 text-theme-xs text-gray-500">
-        <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-full bg-brand-500" /> Mandatory for both</span>
-        <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-full bg-success-500" /> Mandatory for Customer</span>
-        <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-full bg-warning-500" /> Mandatory for Vendor</span>
-      </div>
-
       {/* 1. Party & Basic */}
       <Card num="1" title="Party & Basic Information">
         <div className="mb-3.5 grid grid-cols-1 gap-4 md:grid-cols-3">
-          <Field label="Party Type">
-            <input className={`${FIELD} ${FIELD_OK} font-semibold !text-brand-600`} value={f.party_type} disabled />
-          </Field>
-          {isV && (
-            <Field label="Type of Enterprise">
-              <select className={cls('enterprise_type')} value={f.enterprise_type} onChange={raw('enterprise_type')}>
-                <option value="">— Select —</option>
-                {ENTERPRISE_TYPES.map((o) => <option key={o}>{o}</option>)}
-              </select>
-            </Field>
-          )}
           <Field label="Category" req error={errors.category}>
             <select className={cls('category')} value={f.category} onChange={raw('category')}>
               <option value="">— Select —</option>
@@ -210,7 +195,7 @@ export default function RequisitionForm({ record, session, people, onBack, onSav
       </Card>
 
       {/* 3. Billing */}
-      <Card num="3" title="Billing Address" note={isC ? '(Mandatory for Customer)' : undefined} noteTone="success">
+      <Card num="3" title="Billing Address">
         <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
           <Field label="Address Line 1" req={isC} error={errors.billing_addr1} className="md:col-span-3">
             <input className={cls('billing_addr1')} placeholder="Address line 1 (UPPER CASE)" value={f.billing_addr1} onChange={text('billing_addr1')} />
@@ -239,7 +224,7 @@ export default function RequisitionForm({ record, session, people, onBack, onSav
       {/* 4. Contact */}
       <Card num="4" title="Contact Details">
         <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
-          <Field label="Contact Person" req={isC} error={errors.contact_person} errorText="Required for Customer">
+          <Field label="Contact Person" req={isC} error={errors.contact_person} errorText="Required">
             <input className={cls('contact_person')} placeholder="Contact person name" value={f.contact_person} onChange={text('contact_person')} />
           </Field>
           <Field label="Email ID" req hint="Note: Email should NOT be in upper case" error={errors.email} errorText="Valid email required">
@@ -348,7 +333,7 @@ export default function RequisitionForm({ record, session, people, onBack, onSav
                 { key: 'specimen_signature', head: 'Specimen Signature', placeholder: 'Sign description / initials' },
               ]}
             />
-            <p className="mt-2 text-[11px] text-gray-400">Minimum one row required for Customer.</p>
+            <p className="mt-2 text-[11px] text-gray-400">Minimum one row required.</p>
           </Card>
 
           {/* 8. Authorized Signatories */}
@@ -420,7 +405,7 @@ export default function RequisitionForm({ record, session, people, onBack, onSav
       {isC && (
         <>
           {/* 12. Existing Business */}
-          <Card num="12" title="Details of Existing Business" note="(Mandatory for Customer)" noteTone="success">
+          <Card num="12" title="Details of Existing Business">
             <div className="mb-3.5 grid grid-cols-1 gap-4 md:grid-cols-3">
               <Field label="Nature of Business" req className="md:col-span-3">
                 <textarea rows={3} className={`${AREA} ${FIELD_OK}`} placeholder="Describe nature of business…" value={f.biz_nature} onChange={text('biz_nature')} />
@@ -579,7 +564,7 @@ export default function RequisitionForm({ record, session, people, onBack, onSav
 
       {isEdit && (actions.approve || actions.disapprove || actions.complete) && (
         <div className="rounded-2xl border-2 border-brand-500 bg-brand-25 p-4">
-          <p className="mb-2.5 text-theme-sm font-bold text-brand-600">Approval Action ({actions.type})</p>
+          <p className="mb-2.5 text-theme-sm font-bold text-brand-600">Approval Action ({STEP_NAME[actions.type] || actions.type})</p>
           <Field label="Remark (optional)" className="mb-3">
             <textarea rows={2} className={`${AREA} ${FIELD_OK}`} placeholder="Add remark if any…" value={remark} onChange={(e) => setRemark(up(e.target.value))} />
           </Field>

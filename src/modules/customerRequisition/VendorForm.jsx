@@ -4,6 +4,7 @@ import { GST_STATES, ENTERPRISE_TYPES, MSME_CATEGORIES, TDS_SECTIONS, TDS_TYPES,
 import { MAX_ROWS, ROW, SECTION_FIELDS, emptyVendor, validateVendor, vendorFromRecord, vendorRecord } from './lib/vendorModel.js';
 import { approveApplication, completeVendor, disapproveApplication, saveApplication } from './api/cvrApi.js';
 import { DynTable, ImagePicker, up } from './ui.jsx';
+import ApprovalStepper from './ApprovalStepper.jsx';
 
 // ── compact form pieces, used only on this form ─────────────────────
 const INP =
@@ -156,9 +157,10 @@ export default function VendorForm({ record, session, people, onBack, onSaved, n
     }
     setBusy(status);
     try {
-      await saveApplication({ id: record?.id, data: vendorRecord(f), status });
+      const res = await saveApplication({ id: record?.id, data: vendorRecord(f), status });
       notify(status === 'Draft' ? 'Draft saved' : 'Vendor requisition submitted', 'success');
-      onSaved();
+      // Submitted: stay on the request so the requester sees the approval stepper.
+      onSaved(status === 'Submitted' ? res?.id ?? record?.id : null);
     } catch (err) {
       notify(err.message, 'error');
     } finally {
@@ -179,7 +181,7 @@ export default function VendorForm({ record, session, people, onBack, onSaved, n
         await completeVendor(record.id, vendorCode);
         notify('Marked Complete', 'success');
       }
-      onSaved();
+      onSaved(record.id);
     } catch (err) {
       notify(err.message, 'error');
     } finally {
@@ -191,6 +193,8 @@ export default function VendorForm({ record, session, people, onBack, onSaved, n
 
   return (
     <div className="pb-2">
+      {isEdit && <div className="mb-4"><ApprovalStepper record={record} /></div>}
+
       {missing.length > 0 && (
         <div className="mb-4 rounded-xl border border-warning-300 bg-warning-50 px-4 py-3 text-[13px] text-warning-800">
           No approver is set up for: {missing.join(', ')}. You can save a draft, but you cannot submit until the Super Admin adds them.
