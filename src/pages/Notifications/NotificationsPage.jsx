@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import ModulePage, { KpiStrip, TabBar } from '../../components/ModulePage/ModulePage.jsx';
-import Panel from '../../components/ModulePage/Panel.jsx';
+import ModulePage, { KpiStrip } from '../../components/ModulePage/ModulePage.jsx';
 import EmptyState from '../../components/ModulePage/EmptyState.jsx';
 import Alert from '../../components/common/Alert.jsx';
 import Button from '../../components/common/Button.jsx';
@@ -8,15 +7,15 @@ import Modal from '../../components/common/Modal.jsx';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { notificationsApi } from '../../api/notificationsApi.js';
 import { formatCount } from '../../utils/format.js';
-import { theme } from '../../theme/themes.js';
+import { deliveredAt, getSeenBefore } from '../../lib/notificationSeen.js';
 
 const TITLE_MAX = 80;
 const MESSAGE_MAX = 500;
 
 const FIELD =
-  'w-full rounded-lg border border-gray-300 bg-white px-3 text-sm shadow-theme-xs text-gray-800 transition placeholder:text-gray-400 hover:border-gray-400 focus:border-brand-400 focus:outline-none focus:ring-4 focus:ring-brand-500/15';
+  'w-full rounded-lg border border-gray-300 bg-white px-2.5 text-theme-sm shadow-theme-xs text-gray-800 transition placeholder:text-gray-400 hover:border-gray-400 focus:border-brand-400 focus:outline-none focus:ring-2 focus:ring-brand-500/15';
 
-// ---------------------------------------------------------------- helpers
+//helpers
 
 function toLocalInput(date) {
   const pad = (n) => String(n).padStart(2, '0');
@@ -103,23 +102,6 @@ const TrashIcon = (p) => (
 
 // ---------------------------------------------------------------- pieces
 
-function Segmented({ options, value, onChange }) {
-  return (
-    <div className={`inline-flex ${theme.ui.tabTrack}`}>
-      {options.map((o) => (
-        <button
-          key={o.value}
-          type="button"
-          onClick={() => onChange(o.value)}
-          className={`whitespace-nowrap text-theme-sm font-medium transition-colors ${theme.ui.tabButton} ${value === o.value ? theme.ui.tabActive : theme.ui.tabIdle}`}
-        >
-          {o.label}
-        </button>
-      ))}
-    </div>
-  );
-}
-
 // Searchable dropdown with tick boxes; chosen dealers show as removable chips.
 function DealerPicker({ dealers, loading, selected, onChange, noun = 'dealer', placeholder = 'Choose dealers' }) {
   const [open, setOpen] = useState(false);
@@ -149,7 +131,7 @@ function DealerPicker({ dealers, loading, selected, onChange, noun = 'dealer', p
       <button
         type="button"
         onClick={() => setOpen((o) => !o)}
-        className={`${FIELD} flex h-10 items-center justify-between text-left ${open ? 'border-brand-400 bg-white ring-4 ring-brand-500/10' : ''}`}
+        className={`${FIELD} flex h-9 items-center justify-between text-left ${open ? 'border-brand-400 bg-white ring-4 ring-brand-500/10' : ''}`}
       >
         <span className={selected.length ? 'text-gray-800' : 'text-gray-400'}>
           {loading ? 'Loading…' : selected.length ? `${selected.length} ${noun}${selected.length === 1 ? '' : 's'} selected` : placeholder}
@@ -216,6 +198,72 @@ function DealerPicker({ dealers, loading, selected, onChange, noun = 'dealer', p
   );
 }
 
+// ---------------------------------------------------------------- shared look
+
+// A white card with a soft shadow; the page is built from these.
+const CARD = 'rounded-2xl border border-gray-200 bg-white shadow-theme-xs';
+
+// Today, Yesterday, or the date, for grouping lists by day.
+function dayLabel(ms) {
+  const d = new Date(ms);
+  const start = new Date();
+  start.setHours(0, 0, 0, 0);
+  const diff = Math.round((start - new Date(d.getFullYear(), d.getMonth(), d.getDate())) / 86400000);
+  if (diff === 0) return 'Today';
+  if (diff === 1) return 'Yesterday';
+  return d.toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
+}
+
+function fmtTime(ms) {
+  return new Date(ms).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' });
+}
+
+// The time a row is listed under: delivery time, or the scheduled time, or when it was saved.
+function listTime(n) {
+  return Date.parse(n.scheduledAt || n.sentAt || n.createdAt) || 0;
+}
+
+function groupByDay(list) {
+  const groups = [];
+  list.forEach((n) => {
+    const label = dayLabel(listTime(n));
+    const last = groups[groups.length - 1];
+    if (last && last.label === label) last.items.push(n);
+    else groups.push({ label, items: [n] });
+  });
+  return groups;
+}
+
+function AudienceBadge({ audience, size = 'md' }) {
+  const isEmp = audience === 'EMPLOYEES';
+  const box = size === 'lg' ? 'h-11 w-11 rounded-xl' : 'h-9 w-9 rounded-lg';
+  return (
+    <span className={`flex shrink-0 items-center justify-center ${box} ${isEmp ? 'bg-blue-light-50 text-blue-light-600' : 'bg-brand-50 text-brand-600'}`}>
+      {isEmp ? <UsersIcon className="h-[18px] w-[18px]" /> : <StoreIcon className="h-[18px] w-[18px]" />}
+    </span>
+  );
+}
+
+// How a notification looks to the people who get it. Used for the live preview and the inbox.
+function NotificationCard({ title, message, audience, at, isNew = false, muted = false }) {
+  return (
+    <div className={`relative flex gap-3 rounded-2xl border p-4 transition-colors ${isNew ? 'border-brand-200 bg-brand-50/40' : 'border-gray-200 bg-white'}`}>
+      {isNew && <span className="absolute left-0 top-4 h-8 w-1 rounded-r-full bg-brand-500" aria-hidden="true" />}
+      <AudienceBadge audience={audience} />
+      <div className="min-w-0 flex-1">
+        <div className="flex items-start justify-between gap-3">
+          <p className={`text-theme-sm font-semibold ${muted ? 'text-gray-400' : 'text-gray-800'}`}>{title}</p>
+          <span className="flex shrink-0 items-center gap-1.5 text-theme-xs text-gray-400">
+            {isNew && <span className="rounded-full bg-brand-500 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-white">🆕 New</span>}
+            {at}
+          </span>
+        </div>
+        <p className={`mt-1 whitespace-pre-line break-words text-theme-sm ${muted ? 'text-gray-400' : 'text-gray-600'}`}>{message}</p>
+      </div>
+    </div>
+  );
+}
+
 // ---------------------------------------------------------------- composer
 
 const EMPTY = { title: '', message: '', audience: 'DEALERS', scope: 'ALL', branches: [], dealerCodes: [], when: 'NOW', scheduledAt: '' };
@@ -277,19 +325,34 @@ function Composer({ dealers, dealersLoading, employeeCount, employeeBranches, on
   }
 
   const primaryStatus = form.when === 'LATER' ? 'Scheduled' : 'Sent';
+  const scopeText = form.scope === 'ALL' ? `All ${noun}` : form.scope === 'BRANCH' ? `${form.branches.length} branch${form.branches.length === 1 ? '' : 'es'}` : `${form.dealerCodes.length} selected dealer${form.dealerCodes.length === 1 ? '' : 's'}`;
+  const whenText = form.when === 'LATER' ? (scheduleTime ? fmtWhen(scheduleTime.toISOString()) : 'Pick a time') : 'Straight away';
+  const labelCls = 'mb-1 block text-theme-xs font-medium text-gray-600';
 
-  const labelCls = 'mb-1.5 block text-theme-sm font-medium text-gray-700';
-  const SELECT = `${FIELD} h-11 cursor-pointer appearance-none pr-10`;
+  const scopeOptions = [
+    { value: 'ALL', label: isDealers ? 'All dealers' : 'All employees' },
+    { value: 'BRANCH', label: 'By branch' },
+    ...(isDealers ? [{ value: 'SELECTED', label: 'Selected dealers' }] : []),
+  ];
+
+  const SELECT = `${FIELD} h-9 cursor-pointer appearance-none pr-8`;
   const Chevron = () => (
-    <svg viewBox="0 0 20 20" className="pointer-events-none absolute right-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
+    <svg viewBox="0 0 20 20" className="pointer-events-none absolute right-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-gray-400" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
       <path d="m5 7.5 5 5 5-5" />
     </svg>
   );
 
   return (
-    <Panel title="New Notification" subtitle="Choose who gets it, write the message, and send.">
-      <div className="mx-auto max-w-4xl space-y-5">
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+    <section className={CARD}>
+      <header className="flex items-center gap-2.5 border-b border-gray-100 px-4 py-2.5">
+        <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-brand-50 text-brand-600">
+          <SendIcon className="h-4 w-4" />
+        </span>
+        <h3 className="text-sm font-semibold text-gray-800">New notification</h3>
+      </header>
+
+      <div className="space-y-3 p-4">
+        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
           <div>
             <label htmlFor="notification-audience" className={labelCls}>Send to</label>
             <div className="relative">
@@ -299,25 +362,21 @@ function Composer({ dealers, dealersLoading, employeeCount, employeeBranches, on
                 onChange={(e) => set({ audience: e.target.value, scope: 'ALL', branches: [], dealerCodes: [] })}
                 className={SELECT}
               >
-                <option value="EMPLOYEES">Employee</option>
-                <option value="DEALERS">Dealer</option>
+                <option value="DEALERS">Dealers</option>
+                <option value="EMPLOYEES">Employees</option>
               </select>
               <Chevron />
             </div>
           </div>
-
           <div>
             <label htmlFor="notification-scope" className={labelCls}>{isDealers ? 'Which dealers' : 'Which employees'}</label>
             <div className="relative">
               <select id="notification-scope" value={form.scope} onChange={(e) => set({ scope: e.target.value })} className={SELECT}>
-                <option value="ALL">{isDealers ? 'All dealers' : 'All employees'}</option>
-                <option value="BRANCH">By branch</option>
-                {isDealers && <option value="SELECTED">Selected dealers</option>}
+                {scopeOptions.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
               </select>
               <Chevron />
             </div>
           </div>
-
           <div>
             <label htmlFor="notification-when" className={labelCls}>When</label>
             <div className="relative">
@@ -333,44 +392,48 @@ function Composer({ dealers, dealersLoading, employeeCount, employeeBranches, on
               <Chevron />
             </div>
           </div>
-
-          {form.scope === 'BRANCH' && (
-            <div className="md:col-span-2">
-              <span className={labelCls}>Branches</span>
-              <DealerPicker
-                dealers={isDealers ? dealerBranches : empBranchItems}
-                loading={isDealers ? dealersLoading : false}
-                selected={form.branches}
-                onChange={(b) => set({ branches: b })}
-                noun="branch"
-                placeholder="Choose branches"
-              />
-            </div>
-          )}
-          {isDealers && form.scope === 'SELECTED' && (
-            <div className="md:col-span-2">
-              <span className={labelCls}>Dealers</span>
-              <DealerPicker dealers={dealers} loading={dealersLoading} selected={form.dealerCodes} onChange={(codes) => set({ dealerCodes: codes })} />
-            </div>
-          )}
-          {form.when === 'LATER' && (
-            <div>
-              <label htmlFor="notification-time" className={labelCls}>Send at</label>
-              <input
-                id="notification-time"
-                type="datetime-local"
-                min={toLocalInput(new Date())}
-                value={form.scheduledAt}
-                onChange={(e) => set({ scheduledAt: e.target.value })}
-                className={`${FIELD} h-11`}
-              />
-            </div>
-          )}
         </div>
 
+        {(form.scope === 'BRANCH' || (isDealers && form.scope === 'SELECTED') || form.when === 'LATER') && (
+          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+            {form.scope === 'BRANCH' && (
+              <div className="sm:col-span-2">
+                <span className={labelCls}>Branches</span>
+                <DealerPicker
+                  dealers={isDealers ? dealerBranches : empBranchItems}
+                  loading={isDealers ? dealersLoading : false}
+                  selected={form.branches}
+                  onChange={(b) => set({ branches: b })}
+                  noun="branch"
+                  placeholder="Choose branches"
+                />
+              </div>
+            )}
+            {isDealers && form.scope === 'SELECTED' && (
+              <div className="sm:col-span-2">
+                <span className={labelCls}>Dealers</span>
+                <DealerPicker dealers={dealers} loading={dealersLoading} selected={form.dealerCodes} onChange={(codes) => set({ dealerCodes: codes })} />
+              </div>
+            )}
+            {form.when === 'LATER' && (
+              <div className={form.scope === 'ALL' ? 'sm:col-start-3' : ''}>
+                <label htmlFor="notification-time" className={labelCls}>Send at</label>
+                <input
+                  id="notification-time"
+                  type="datetime-local"
+                  min={toLocalInput(new Date())}
+                  value={form.scheduledAt}
+                  onChange={(e) => set({ scheduledAt: e.target.value })}
+                  className={`${FIELD} h-9`}
+                />
+              </div>
+            )}
+          </div>
+        )}
+
         <div>
-          <div className="mb-1.5 flex items-center justify-between">
-            <label htmlFor="notification-title" className="text-theme-sm font-medium text-gray-700">Title</label>
+          <div className="mb-1 flex items-center justify-between">
+            <label htmlFor="notification-title" className="text-theme-xs font-medium text-gray-600">Title</label>
             <span className="text-theme-xs text-gray-400">{form.title.length}/{TITLE_MAX}</span>
           </div>
           <input
@@ -379,53 +442,51 @@ function Composer({ dealers, dealersLoading, employeeCount, employeeBranches, on
             maxLength={TITLE_MAX}
             placeholder="Short title"
             onChange={(e) => set({ title: e.target.value })}
-            className={`${FIELD} h-11`}
+            className={`${FIELD} h-9`}
           />
         </div>
-
         <div>
-          <div className="mb-1.5 flex items-center justify-between">
-            <label htmlFor="notification-message" className="text-theme-sm font-medium text-gray-700">Message</label>
+          <div className="mb-1 flex items-center justify-between">
+            <label htmlFor="notification-message" className="text-theme-xs font-medium text-gray-600">Message</label>
             <span className="text-theme-xs text-gray-400">{form.message.length}/{MESSAGE_MAX}</span>
           </div>
           <textarea
             id="notification-message"
-            rows={4}
+            rows={2}
             value={form.message}
             maxLength={MESSAGE_MAX}
             placeholder="Write the details here"
             onChange={(e) => set({ message: e.target.value })}
-            className={`${FIELD} resize-none py-3`}
+            className={`${FIELD} resize-none py-2`}
           />
         </div>
 
         {error && <Alert variant="error">{error}</Alert>}
-
-        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-gray-100 pt-5">
-          <p className="text-theme-sm text-gray-500">
-            {problem || (
-              <>
-                Goes to <span className="font-semibold text-gray-800">{recipients === null ? '…' : formatCount(recipients)}</span> {noun}
-                {form.when === 'LATER' && scheduleTime ? ` on ${fmtWhen(scheduleTime.toISOString())}` : ''}.
-              </>
-            )}
-          </p>
-          <div className="flex gap-2.5">
-            <Button variant="secondary" disabled={busy || Boolean(audienceProblem || messageProblem)} onClick={() => submit('Draft')}>Save draft</Button>
-            <Button disabled={busy || Boolean(problem)} onClick={() => setConfirm(true)}>
-              {form.when === 'LATER' ? <ClockIcon className="h-4 w-4" /> : <SendIcon className="h-4 w-4" />}
-              {form.when === 'LATER' ? 'Schedule' : 'Send now'}
-            </Button>
-          </div>
-        </div>
       </div>
+
+      <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-gray-100 px-4 py-2.5">
+        <p className={`text-theme-sm ${problem ? 'text-warning-700' : 'text-gray-500'}`}>
+          {problem || (
+            <>
+              Goes to <span className="font-semibold text-gray-800">{recipients === null ? '…' : formatCount(recipients)}</span> {noun} · {whenText}
+            </>
+          )}
+        </p>
+        <div className="flex gap-2">
+          <Button variant="secondary" size="sm" disabled={busy || Boolean(audienceProblem || messageProblem)} onClick={() => submit('Draft')}>Save draft</Button>
+          <Button size="sm" disabled={busy || Boolean(problem)} onClick={() => setConfirm(true)}>
+            {form.when === 'LATER' ? <ClockIcon className="h-4 w-4" /> : <SendIcon className="h-4 w-4" />}
+            {form.when === 'LATER' ? 'Schedule' : 'Send now'}
+          </Button>
+        </div>
+      </footer>
 
       <Modal
         open={confirm}
         onClose={() => setConfirm(false)}
         locked={busy}
         title={form.when === 'LATER' ? 'Schedule this notification?' : 'Send this notification?'}
-        subtitle={`${isDealers ? 'Dealer' : 'Employee'} · ${form.scope === 'ALL' ? `All ${noun}` : form.scope === 'BRANCH' ? `${form.branches.length} branch${form.branches.length === 1 ? '' : 'es'}` : 'Selected dealers'}`}
+        subtitle={`${isDealers ? 'Dealer' : 'Employee'} · ${scopeText}`}
         icon={<SendIcon />}
         footer={
           <div className="flex justify-end gap-2">
@@ -434,75 +495,194 @@ function Composer({ dealers, dealersLoading, employeeCount, employeeBranches, on
           </div>
         }
       >
-        <p className="text-sm font-semibold text-gray-800">{form.title}</p>
-        <p className="mt-1 whitespace-pre-line text-theme-sm text-gray-600">{form.message}</p>
+        <NotificationCard title={form.title} message={form.message} audience={form.audience} at={form.when === 'LATER' ? 'Later' : 'Now'} />
         <p className="mt-4 text-theme-sm text-gray-500">
           This reaches {recipients === null ? 'all' : formatCount(recipients)} {noun}
           {form.when === 'LATER' && scheduleTime ? `, on ${fmtWhen(scheduleTime.toISOString())}` : ' straight away'}. A sent notification cannot be taken back.
         </p>
       </Modal>
-    </Panel>
+    </section>
   );
 }
 
-// ---------------------------------------------------------------- history
+// ---------------------------------------------------------------- history (people who send)
 
 const STATUS_STYLE = {
-  Sent: 'bg-success-50 text-success-700',
-  Scheduled: 'bg-warning-50 text-warning-700',
-  Draft: 'bg-gray-100 text-gray-600',
+  Sent: 'bg-success-50 text-success-700 ring-success-600/15',
+  Scheduled: 'bg-warning-50 text-warning-700 ring-warning-600/15',
+  Draft: 'bg-gray-100 text-gray-600 ring-gray-500/15',
 };
+const HISTORY_TABS = [
+  { value: 'Sent', label: 'Sent' },
+  { value: 'Scheduled', label: 'Scheduled' },
+  { value: 'Draft', label: 'Drafts' },
+];
 
 function History({ items, loading, onRemove }) {
   const [tab, setTab] = useState('Sent');
-  const shown = items.filter((n) => (tab === 'Drafts' ? effectiveStatus(n) === 'Draft' : effectiveStatus(n) === tab));
+  const [query, setQuery] = useState('');
+  const counts = useMemo(() => {
+    const c = { Sent: 0, Scheduled: 0, Draft: 0 };
+    items.forEach((n) => { c[effectiveStatus(n)] += 1; });
+    return c;
+  }, [items]);
+  const q = query.trim().toLowerCase();
+  const shown = items
+    .filter((n) => effectiveStatus(n) === tab)
+    .filter((n) => !q || n.title.toLowerCase().includes(q) || n.message.toLowerCase().includes(q))
+    .sort((a, b) => listTime(b) - listTime(a));
+
   return (
-    <Panel title="History" right={<TabBar tabs={['Sent', 'Scheduled', 'Drafts']} active={tab} onChange={setTab} />} flush>
+    <section className={CARD}>
+      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-gray-100 px-5 py-3">
+        <h3 className="text-sm font-semibold text-gray-800">History</h3>
+        <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
+          <div className="relative w-full sm:w-44">
+            <SearchIcon className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
+            <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search title or message" className={`${FIELD} h-9 pl-9`} />
+          </div>
+          <div className="relative w-full sm:w-32">
+            <select aria-label="Status" value={tab} onChange={(e) => setTab(e.target.value)} className={`${FIELD} h-9 cursor-pointer appearance-none pr-8`}>
+              {HISTORY_TABS.map((t) => (
+                <option key={t.value} value={t.value}>{t.label} ({loading ? '…' : counts[t.value]})</option>
+              ))}
+            </select>
+            <svg viewBox="0 0 20 20" className="pointer-events-none absolute right-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-gray-400" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><path d="m5 7.5 5 5 5-5" /></svg>
+          </div>
+        </div>
+      </header>
+
       {loading ? (
-        <p className="px-5 py-10 text-center text-theme-sm text-gray-400">Loading…</p>
+        <p className="px-5 py-12 text-center text-theme-sm text-gray-400">Loading…</p>
       ) : shown.length === 0 ? (
-        <EmptyState icon="notifications" title={`No ${tab.toLowerCase()} notifications`} hint="Notifications will be listed here with who got them and when." />
+        <EmptyState icon="notifications" title={q ? 'Nothing matches this search' : `No ${HISTORY_TABS.find((t) => t.value === tab).label.toLowerCase()} yet`} hint="Notifications are listed here with who got them and when." />
       ) : (
-        <ol className="max-h-[32rem] divide-y divide-gray-100 overflow-y-auto">
-          {shown.map((n) => {
-            const status = effectiveStatus(n);
-            return (
-              <li key={n.id} className="group flex gap-3 px-5 py-4 transition-colors hover:bg-gray-50/70">
-                <span className={`mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-full ${n.audience === 'EMPLOYEES' ? 'bg-blue-light-50 text-blue-light-600' : 'bg-brand-50 text-brand-600'}`}>
-                  {n.audience === 'EMPLOYEES' ? <UsersIcon className="h-[18px] w-[18px]" /> : <StoreIcon className="h-[18px] w-[18px]" />}
-                </span>
-                <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-2">
-                    <p className="truncate text-theme-sm font-semibold text-gray-800">{n.title}</p>
-                    <span className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-medium ${STATUS_STYLE[status]}`}>{status === 'Draft' ? 'Draft' : status}</span>
-                  </div>
-                  <p className="mt-0.5 line-clamp-2 text-theme-xs text-gray-500">{n.message}</p>
-                  <p className="mt-1.5 text-theme-xs text-gray-400">
-                    {audienceLabel(n)} · {status === 'Scheduled' ? `Goes ${fmtWhen(n.scheduledAt)}` : status === 'Draft' ? 'Not sent' : fmtWhen(n.scheduledAt || n.sentAt)}
-                    {n.by ? ` · ${n.by}` : ''}
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => onRemove(n)}
-                  title="Delete"
-                  aria-label={`Delete ${n.title}`}
-                  className="h-8 w-8 shrink-0 self-start rounded-lg text-gray-300 transition-colors hover:bg-error-50 hover:text-error-600 group-hover:text-gray-400"
-                >
-                  <TrashIcon className="mx-auto h-4 w-4" />
-                </button>
-              </li>
-            );
-          })}
-        </ol>
+        <div className="custom-scrollbar max-h-[28rem] overflow-y-auto px-5 pb-4">
+          {groupByDay(shown).map((group) => (
+            <div key={group.label}>
+              <p className="sticky top-0 z-[1] bg-white/95 pb-2 pt-4 text-theme-xs font-semibold uppercase tracking-[0.08em] text-gray-400 backdrop-blur">{group.label}</p>
+              <ol className="space-y-2">
+                {group.items.map((n) => {
+                  const status = effectiveStatus(n);
+                  return (
+                    <li key={n.id} className="group flex gap-3 rounded-xl border border-gray-100 bg-white px-3.5 py-3 transition-colors hover:bg-gray-50/70">
+                      <AudienceBadge audience={n.audience} />
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <p className="truncate text-theme-sm font-semibold text-gray-800">{n.title}</p>
+                          <span className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-medium ring-1 ring-inset ${STATUS_STYLE[status]}`}>{status}</span>
+                        </div>
+                        <p className="mt-0.5 line-clamp-2 text-theme-xs text-gray-500">{n.message}</p>
+                        <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-theme-xs text-gray-400">
+                          <span className="inline-flex items-center gap-1"><UsersIcon className="h-3.5 w-3.5" />{audienceLabel(n)}</span>
+                          <span className="inline-flex items-center gap-1">
+                            <ClockIcon className="h-3.5 w-3.5" />
+                            {status === 'Scheduled' ? `Goes ${fmtWhen(n.scheduledAt)}` : status === 'Draft' ? 'Not sent' : fmtTime(listTime(n))}
+                          </span>
+                          {n.by && <span>By {n.by}</span>}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => onRemove(n)}
+                        title="Delete"
+                        aria-label={`Delete ${n.title}`}
+                        className="h-8 w-8 shrink-0 self-start rounded-lg text-gray-300 transition-colors hover:bg-error-50 hover:text-error-600 group-hover:text-gray-400"
+                      >
+                        <TrashIcon className="mx-auto h-4 w-4" />
+                      </button>
+                    </li>
+                  );
+                })}
+              </ol>
+            </div>
+          ))}
+        </div>
       )}
-    </Panel>
+    </section>
+  );
+}
+
+// ---------------------------------------------------------------- inbox (people who get them)
+
+function Inbox({ items, loading, seenBefore }) {
+  const [onlyNew, setOnlyNew] = useState(false);
+  const delivered = items
+    .map((n) => ({ n, at: deliveredAt(n) }))
+    .filter((x) => x.at)
+    .sort((a, b) => b.at - a.at);
+  const newCount = delivered.filter((x) => x.at > seenBefore).length;
+  const shown = onlyNew ? delivered.filter((x) => x.at > seenBefore) : delivered;
+
+  const groups = [];
+  shown.forEach((x) => {
+    const label = dayLabel(x.at);
+    const last = groups[groups.length - 1];
+    if (last && last.label === label) last.items.push(x);
+    else groups.push({ label, items: [x] });
+  });
+
+  return (
+    <section className={CARD}>
+      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-gray-100 px-5 py-3">
+        <div className="flex items-center gap-2.5">
+          <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-brand-50 text-brand-600">
+            <BellIcon className="h-4 w-4" />
+          </span>
+          <div>
+            <h3 className="text-sm font-semibold text-gray-800">Your notifications</h3>
+            <p className="text-theme-xs text-gray-500">
+              {loading ? 'Loading…' : newCount > 0 ? `🆕 ${newCount} new since your last visit` : 'You are all caught up ✅'}
+            </p>
+          </div>
+        </div>
+        <div className="relative w-full sm:w-32">
+          <select aria-label="Show" value={onlyNew ? 'NEW' : 'ALL'} onChange={(e) => setOnlyNew(e.target.value === 'NEW')} className={`${FIELD} h-9 cursor-pointer appearance-none pr-8`}>
+            <option value="ALL">All</option>
+            <option value="NEW">New only ({newCount})</option>
+          </select>
+          <svg viewBox="0 0 20 20" className="pointer-events-none absolute right-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-gray-400" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><path d="m5 7.5 5 5 5-5" /></svg>
+        </div>
+      </header>
+
+      {loading ? (
+        <p className="px-5 py-12 text-center text-theme-sm text-gray-400">Loading…</p>
+      ) : shown.length === 0 ? (
+        <EmptyState icon="notifications" title={onlyNew ? 'No new notifications' : 'No notifications yet'} hint="Messages from Duroply will show here." />
+      ) : (
+        <div className="px-5 pb-4">
+          {groups.map((group) => (
+            <div key={group.label}>
+              <p className="pb-2 pt-4 text-theme-xs font-semibold uppercase tracking-[0.08em] text-gray-400">{group.label}</p>
+              <ol className="space-y-2">
+                {group.items.map(({ n, at }) => (
+                  <li key={n.id}>
+                    <NotificationCard title={n.title} message={n.message} audience={n.audience} at={fmtTime(at)} isNew={at > seenBefore} />
+                  </li>
+                ))}
+              </ol>
+            </div>
+          ))}
+        </div>
+      )}
+    </section>
   );
 }
 
 // ---------------------------------------------------------------- page
 
+// Super Admin, or an Admin given Notifications, sends. Everyone else (dealers) reads.
+function canSend(user) {
+  const roles = user?.roles || [];
+  if (roles.includes('SUPERADMIN')) return true;
+  return roles.includes('ADMIN') && (user?.permissions || []).includes('notifications');
+}
+
 export default function NotificationsPage() {
+  const { user } = useAuth();
+  const sender = canSend(user);
+  // Read once, before the header marks everything as seen.
+  const [seenBefore] = useState(() => getSeenBefore(user?.id));
   const [items, setItems] = useState([]);
   const [loading, setLoading] = useState(true);
   const [dealers, setDealers] = useState([]);
@@ -527,10 +707,11 @@ export default function NotificationsPage() {
 
   useEffect(() => {
     reload();
+    if (!sender) return;
     notificationsApi.dealers().then(setDealers).catch(() => {}).finally(() => setDealersLoading(false));
     notificationsApi.employeeCount().then(setEmployeeCount).catch(() => {});
     notificationsApi.employeeBranches().then(setEmployeeBranches).catch(() => {});
-  }, []);
+  }, [sender]);
 
   useEffect(() => {
     if (!notice) return undefined;
@@ -553,6 +734,15 @@ export default function NotificationsPage() {
     }
   }
 
+  if (!sender) {
+    return (
+      <ModulePage title="Notifications" description="Messages sent to you from Duroply." live>
+        {loadError && <Alert variant="error">{loadError}</Alert>}
+        <Inbox items={items} loading={loading} seenBefore={seenBefore} />
+      </ModulePage>
+    );
+  }
+
   const monthStart = new Date();
   monthStart.setDate(1);
   monthStart.setHours(0, 0, 0, 0);
@@ -563,7 +753,7 @@ export default function NotificationsPage() {
     <ModulePage title="Notifications" description="Send a notification to employees or dealers and see what has gone out." live>
       <KpiStrip
         items={[
-          { label: 'Sent This Month', value: count(sent.filter((n) => new Date(n.scheduledAt || n.sentAt) >= monthStart)), icon: 'notifications', tone: 'brand' },
+          { label: 'Sent This Month', value: count(sent.filter((n) => listTime(n) >= monthStart.getTime())), icon: 'notifications', tone: 'brand' },
           { label: 'To Employees', value: count(sent.filter((n) => n.audience === 'EMPLOYEES')), icon: 'dealers', tone: 'success' },
           { label: 'To Dealers', value: count(sent.filter((n) => n.audience === 'DEALERS')), icon: 'dealers', tone: 'gray' },
           { label: 'Scheduled', value: count(items.filter((n) => effectiveStatus(n) === 'Scheduled')), icon: 'outstanding', tone: 'warning' },
@@ -572,8 +762,11 @@ export default function NotificationsPage() {
       {notice && <Alert variant="success">{notice}</Alert>}
       {loadError && <Alert variant="error">{loadError}</Alert>}
 
-      <Composer dealers={dealers} dealersLoading={dealersLoading} employeeCount={employeeCount} employeeBranches={employeeBranches} onDone={(m) => { setNotice(m); reload(); }} />
-      <History items={items} loading={loading} onRemove={setToDelete} />
+      {/* Form and history side by side on wide screens, so fields stay short. */}
+      <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-2">
+        <Composer dealers={dealers} dealersLoading={dealersLoading} employeeCount={employeeCount} employeeBranches={employeeBranches} onDone={(m) => { setNotice(m); reload(); }} />
+        <History items={items} loading={loading} onRemove={setToDelete} />
+      </div>
 
       <Modal
         open={Boolean(toDelete)}

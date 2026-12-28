@@ -23,8 +23,9 @@ const TONE = {
   cert: 'border-purple-200 bg-purple-50 text-purple-700',
 };
 
-export function Pill({ status }) {
-  return <span className={`inline-block whitespace-nowrap rounded-full border px-2 py-0.5 text-[11px] font-medium ${TONE[pillTone(status)]}`}>{status || 'Draft'}</span>;
+// `label` shows other words for the same status (the colour still follows the status).
+export function Pill({ status, label }) {
+  return <span className={`inline-block whitespace-nowrap rounded-full border px-2 py-0.5 text-[11px] font-medium ${TONE[pillTone(status)]}`}>{label || status || 'Draft'}</span>;
 }
 
 // Required marker. `tone` colours it by who needs the field: both, customer, vendor.

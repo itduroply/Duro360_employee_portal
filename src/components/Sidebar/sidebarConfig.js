@@ -11,9 +11,15 @@ export const SIDEBAR_FEATURES = [
   // Schemes hidden for now (sidebar, Users permissions, route, Reports). Restore all four to bring it back.
   // { key: 'schemes', label: 'Schemes', path: 'schemes', implemented: true },
   { key: 'dealerUnlocking', label: 'Dealer Unlocking', path: 'dealer-unlocking', implemented: true },
-  // Customer / Vendor requisition (cvr_applications in the Launcher project). Assignable in Users;
-  // who approves is set in the Launcher's app_approval_routing, not here.
-  { key: 'customerRequisition', label: 'Customer Requisition', path: 'customer-requisition', implemented: true },
+  // Customer / Vendor requisition (cvr_applications). Assignable in Users; one permission opens both.
+  // Approvers are set by the Super Admin inside each page (app_approval_routing).
+  {
+    key: 'customerRequisition', label: 'Customer/Vendor Requisition', path: 'customer-requisition', implemented: true,
+    children: [
+      { key: 'cvrCustomer', label: 'Customer Requisition', path: 'customer-requisition/customer', implemented: true },
+      { key: 'cvrVendor', label: 'Vendor Requisition', path: 'customer-requisition/vendor', implemented: true },
+    ],
+  },
   // IT Peripherals requisition (it_requisitions). Assignable in Users. The reporting manager approves,
   // then an IT Head (set by the Super Admin inside the module) approves and issues.
   { key: 'itPeripherals', label: 'IT Peripherals', path: 'it-peripherals', implemented: true },

@@ -4,13 +4,19 @@ import Modal from '../../components/common/Modal.jsx';
 import { addRouting, listRouting, removeRouting, setRoutingStatus } from './api/cvrApi.js';
 import { FIELD, FIELD_OK } from './ui.jsx';
 
-const ROLES = ['Accounts', 'MIS', 'VP', 'EDP'];
+// Departments per requisition. Vendor has Accounts, then EDP.
+const ROLES = { customer_requisition: ['Accounts', 'MIS', 'VP', 'EDP'], vendor_requisition: ['Accounts', 'EDP'] };
+const ORDER = {
+  customer_requisition: 'Order: Accounts → MIS level 1 → VP → MIS level 2 → MIS level 3 → EDP. MIS levels 2 and 3 are optional.',
+  vendor_requisition: 'Order: Accounts (one or more levels) → EDP, who adds the Vendor Code.',
+};
+const TITLE = { customer_requisition: 'Customer Requisition', vendor_requisition: 'Vendor Requisition' };
 // Level 0 = acts at every level of the department. MIS has levels 1–3; Accounts may have several layers.
 const LEVELS = { Accounts: [0, 1, 2, 3], MIS: [0, 1, 2, 3], VP: [0], EDP: [0] };
 const levelText = (l) => (Number(l) === 0 ? 'All levels' : `Level ${l}`);
 
-// Super Admin: who approves Customer Requisitions (app_approval_routing).
-export default function ApproversModal({ open, people, notify, onClose }) {
+// Super Admin: who approves Customer or Vendor Requisitions (app_approval_routing).
+export default function ApproversModal({ open, people, notify, onClose, appKey = 'customer_requisition' }) {
   const [rows, setRows] = useState([]);
   const [state, setState] = useState({ loading: false, error: '' });
   const [draft, setDraft] = useState({ userId: '', role: 'Accounts', level: 0 });
@@ -19,7 +25,7 @@ export default function ApproversModal({ open, people, notify, onClose }) {
   async function load() {
     setState({ loading: true, error: '' });
     try {
-      setRows(await listRouting());
+      setRows(await listRouting(appKey));
       setState({ loading: false, error: '' });
     } catch (err) {
       setState({ loading: false, error: err.message });
@@ -28,7 +34,8 @@ export default function ApproversModal({ open, people, notify, onClose }) {
 
   useEffect(() => {
     if (open) load();
-  }, [open]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, appKey]);
 
   async function run(fn, okText) {
     setBusy(true);
@@ -45,13 +52,13 @@ export default function ApproversModal({ open, people, notify, onClose }) {
 
   const add = () => {
     if (!draft.userId) return notify('Pick an employee.', 'error');
-    return run(() => addRouting(draft.userId, draft.role, draft.level), 'Approver added');
+    return run(() => addRouting(draft.userId, draft.role, draft.level, appKey), 'Approver added');
   };
 
   return (
-    <Modal open={open} size="2xl" title="Approvers — Customer Requisition" onClose={onClose} footer={<Button variant="secondary" onClick={onClose}>Close</Button>}>
+    <Modal open={open} size="2xl" title={`Approvers — ${TITLE[appKey]}`} onClose={onClose} footer={<Button variant="secondary" onClick={onClose}>Close</Button>}>
       <p className="mb-3 text-theme-xs text-gray-500">
-        Order: Accounts → MIS level 1 → VP → MIS level 2 → MIS level 3 → EDP. MIS levels 2 and 3 are optional. &quot;All levels&quot; means the person acts at every level of that department.
+        {ORDER[appKey]} &quot;All levels&quot; means the person acts at every level of that department.
       </p>
 
       <div className="mb-4 grid grid-cols-1 gap-2 md:grid-cols-[2fr_1fr_1fr_auto]">
@@ -60,7 +67,7 @@ export default function ApproversModal({ open, people, notify, onClose }) {
           {people.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
         </select>
         <select className={`${FIELD} ${FIELD_OK}`} value={draft.role} onChange={(e) => setDraft((d) => ({ ...d, role: e.target.value, level: 0 }))}>
-          {ROLES.map((r) => <option key={r}>{r}</option>)}
+          {ROLES[appKey].map((r) => <option key={r}>{r}</option>)}
         </select>
         <select className={`${FIELD} ${FIELD_OK}`} value={draft.level} onChange={(e) => setDraft((d) => ({ ...d, level: Number(e.target.value) }))}>
           {LEVELS[draft.role].map((l) => <option key={l} value={l}>{levelText(l)}</option>)}

@@ -21,7 +21,7 @@ export function parseJson(value) {
 async function rpc(name, args, prefix) {
   const { data, error } = await supabase.rpc(name, args);
   if (error?.code === 'PGRST202' || error?.code === '42883') {
-    throw new Error('Customer Requisition is not set up in the database yet. Run the migration 20261210120000_customer_requisition.sql.');
+    throw new Error('Customer/Vendor Requisition is not set up in the database yet. Run the migrations 20261210120000_customer_requisition.sql and 20261227120000_vendor_requisition.sql.');
   }
   fail(error, prefix);
   return data;
@@ -52,7 +52,8 @@ export async function loadPeople() {
   }));
 }
 
-export const listApplications = async () => (await rpc('cvr_list', {}, 'Could not load applications: ')) ?? [];
+// partyType: 'Customer' or 'Vendor'.
+export const listApplications = async (partyType = 'Customer') => (await rpc('cvr_list', { p_party_type: partyType }, 'Could not load applications: ')) ?? [];
 
 // The full record, with `actions`, `can_edit` and `can_delete` for the signed-in person.
 export const getApplication = (id) => rpc('cvr_get', { p_id: Number(id) }, 'Could not load the record: ');
@@ -90,8 +91,18 @@ export function completeApplication(id, erpCode) {
   return decide(id, 'complete', { erpCode: code }, 'Complete failed: ');
 }
 
+// Vendor: EDP completes with the Vendor Code (max 30 characters).
+export function completeVendor(id, vendorCode) {
+  const code = String(vendorCode || '').trim().toUpperCase();
+  if (!code) throw new Error('Vendor Code is required');
+  if (code.length > 30) throw new Error('Vendor Code must be at most 30 characters');
+  return decide(id, 'complete', { erpCode: code }, 'Complete failed: ');
+}
+
 // ── Approvers (Super Admin) ──────────────────────────────────
-export const listRouting = async () => (await rpc('cvr_routing_list', {}, 'Could not load approvers: ')) ?? [];
-export const addRouting = (userId, role, level) => rpc('cvr_routing_add', { p_user: userId, p_role: role, p_level: Number(level) }, 'Could not add approver: ');
+// appKey: 'customer_requisition' or 'vendor_requisition'.
+export const listRouting = async (appKey = 'customer_requisition') => (await rpc('cvr_routing_list', { p_app_key: appKey }, 'Could not load approvers: ')) ?? [];
+export const addRouting = (userId, role, level, appKey = 'customer_requisition') =>
+  rpc('cvr_routing_add', { p_user: userId, p_role: role, p_level: Number(level), p_app_key: appKey }, 'Could not add approver: ');
 export const setRoutingStatus = (id, status) => rpc('cvr_routing_set_status', { p_id: Number(id), p_status: status }, 'Could not update approver: ');
 export const removeRouting = (id) => rpc('cvr_routing_remove', { p_id: Number(id) }, 'Could not remove approver: ');

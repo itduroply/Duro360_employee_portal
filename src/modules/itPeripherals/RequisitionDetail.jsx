@@ -7,7 +7,7 @@ import { buildPrintHtml } from './lib/printHtml.js';
 import { activityLog, decideRequisition, deleteRequisition, editRemark, getRequisition, issueRequisition, saveRequisition } from './api/itrApi.js';
 import { AREA, Avatar, Field, FileDrop, FileList, INPUT, Info, Section, StatusPill } from './ui.jsx';
 
-// One requisition: details, approval trail and the actions open to the signed-in person.
+// One requisition: details and the actions open to the signed-in person.
 export default function RequisitionDetail({ id, access, notify, onBack, onEdit, onChanged }) {
   const [req, setReq] = useState(null);
   const [state, setState] = useState({ loading: true, error: '' });
@@ -55,7 +55,8 @@ export default function RequisitionDetail({ id, access, notify, onBack, onEdit, 
     ...(req.it_attachments || []).map((f) => ({ ...f, stage: 'IT Head' })),
   ];
   const decideStep = a.managerDecide ? 'Step 1 · Reporting Manager' : a.itDecide ? 'Step 2 · IT Head' : '';
-  const hasActions = a.edit || a.submit || a.delete || a.managerDecide || a.itDecide || a.managerRemark || a.itRemark;
+  const hasActions = a.managerDecide || a.itDecide || a.managerRemark || a.itRemark;
+  const showSide = hasActions || a.issue;
 
   async function run(fn, done) {
     setBusy(true);
@@ -135,7 +136,22 @@ export default function RequisitionDetail({ id, access, notify, onBack, onEdit, 
             {req.submitted_at ? ` · submitted ${fmtDateTime(req.submitted_at)}` : ''}
           </p>
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
+          {a.edit && (
+            <Button variant="secondary" size="sm" onClick={() => onEdit(req)}>
+              ✎ {req.status === 'Draft' ? 'Edit' : 'Edit & Resubmit'}
+            </Button>
+          )}
+          {a.submit && (
+            <Button size="sm" onClick={submitDraft} disabled={busy}>
+              ↑ Submit for Approval
+            </Button>
+          )}
+          {a.delete && (
+            <Button variant="secondary" size="sm" onClick={remove} className="!text-error-600">
+              Delete Draft
+            </Button>
+          )}
           {access.isIT && (
             <Button variant="secondary" size="sm" onClick={showHistory}>
               🕘 History
@@ -150,7 +166,7 @@ export default function RequisitionDetail({ id, access, notify, onBack, onEdit, 
       {/* Progress */}
       <Stepper req={req} />
 
-      <div className="mt-5 grid gap-5 xl:grid-cols-[minmax(0,1fr)_360px]">
+      <div className={`mt-5 grid gap-5 ${showSide ? 'xl:grid-cols-[minmax(0,1fr)_360px]' : ''}`}>
         <div className="flex min-w-0 flex-col gap-5">
           <Section title="Requestor & Request For">
             <div className="grid gap-5 md:grid-cols-2">
@@ -166,8 +182,8 @@ export default function RequisitionDetail({ id, access, notify, onBack, onEdit, 
             </div>
           </Section>
 
-          <Section title="Justification">
-            <p className="whitespace-pre-wrap text-theme-sm leading-relaxed text-gray-700">{req.justification || <span className="text-gray-400">No justification given.</span>}</p>
+          <Section title="Remarks">
+            <p className="whitespace-pre-wrap text-theme-sm leading-relaxed text-gray-700">{req.justification || <span className="text-gray-400">No remarks given.</span>}</p>
           </Section>
 
           <Section title="Peripherals" note={`${items.length} line${items.length === 1 ? '' : 's'} · ${totalQty} item${totalQty === 1 ? '' : 's'}`}>
@@ -226,8 +242,10 @@ export default function RequisitionDetail({ id, access, notify, onBack, onEdit, 
           )}
         </div>
 
+        {showSide && (
         <aside className="flex flex-col gap-5 xl:sticky xl:top-24 xl:self-start">
           {/* Your action */}
+          {hasActions && (
           <div className="overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-theme-sm">
             <div className="border-b border-gray-100 px-5 py-3.5">
               <h3 className="text-theme-sm font-semibold text-gray-800">Your Action</h3>
@@ -250,21 +268,6 @@ export default function RequisitionDetail({ id, access, notify, onBack, onEdit, 
                   </div>
                 </>
               )}
-              {a.edit && (
-                <Button variant="secondary" onClick={() => onEdit(req)} className="w-full">
-                  ✎ {req.status === 'Draft' ? 'Edit' : 'Edit & Resubmit'}
-                </Button>
-              )}
-              {a.submit && (
-                <Button onClick={submitDraft} disabled={busy} className="w-full">
-                  ↑ Submit for Approval
-                </Button>
-              )}
-              {a.delete && (
-                <Button variant="secondary" onClick={remove} className="w-full !text-error-600">
-                  Delete Draft
-                </Button>
-              )}
               {a.managerRemark && (
                 <Button variant="secondary" size="sm" onClick={() => setModal({ kind: 'remark', step: 'manager', remark: req.bm_remark || '' })}>
                   ✎ Edit Manager Remark
@@ -275,14 +278,9 @@ export default function RequisitionDetail({ id, access, notify, onBack, onEdit, 
                   ✎ Edit IT Head Remark
                 </Button>
               )}
-              {!hasActions && !a.issue && (
-                <p className="rounded-xl bg-gray-50 px-3 py-3 text-theme-sm text-gray-500">
-                  No action needed from you. Current status: <b className="text-gray-700">{req.status}</b>
-                  {req.status === 'Submitted' && req.manager_name ? `, waiting for ${req.manager_name}.` : '.'}
-                </p>
-              )}
             </div>
           </div>
+          )}
 
           {/* Issue (IT) */}
           {a.issue && (
@@ -315,14 +313,8 @@ export default function RequisitionDetail({ id, access, notify, onBack, onEdit, 
             </div>
           )}
 
-          {/* Approval trail */}
-          <div className="overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-theme-sm">
-            <div className="border-b border-gray-100 px-5 py-3.5">
-              <h3 className="text-theme-sm font-semibold text-gray-800">Approval Trail</h3>
-            </div>
-            <Trail req={req} />
-          </div>
         </aside>
+        )}
       </div>
 
       {/* Approve / reject / edit remark */}
@@ -463,55 +455,3 @@ function Stepper({ req }) {
   );
 }
 
-// Vertical timeline with names, dates and remarks.
-function Trail({ req }) {
-  const rejectedBy = req.status === 'Rejected' ? req.rejected_by_role : null;
-  const steps = [
-    {
-      role: 'Requestor',
-      name: req.raised_by_name,
-      state: req.status === 'Draft' ? 'pending' : 'done',
-      date: req.submitted_at || req.created_at,
-      note: req.status === 'Draft' ? 'Not submitted yet' : 'Submitted',
-    },
-    {
-      role: 'Reporting Manager',
-      name: req.bm_name || req.manager_name || 'Awaiting',
-      state: req.bm_approved_at ? 'done' : rejectedBy === 'branch_manager' ? 'rejected' : 'pending',
-      date: req.bm_approved_at || (rejectedBy === 'branch_manager' ? req.rejected_at : null),
-      remark: req.bm_remark,
-    },
-    {
-      role: 'IT Head',
-      name: req.it_name || 'Awaiting',
-      state: req.it_approved_at ? 'done' : rejectedBy === 'it_head' ? 'rejected' : 'pending',
-      date: req.it_approved_at || (rejectedBy === 'it_head' ? req.rejected_at : null),
-      remark: req.it_remark,
-    },
-    {
-      role: 'Issued by IT',
-      name: req.issued_by_name || 'Awaiting',
-      state: req.issued_at ? 'done' : 'pending',
-      date: req.issued_at,
-      remark: req.model_no ? `Model: ${req.model_no}` : '',
-    },
-  ];
-  const tone = { done: 'bg-success-500 text-white', rejected: 'bg-error-500 text-white', pending: 'bg-gray-100 text-gray-400' };
-  const mark = { done: '✓', rejected: '✕', pending: '…' };
-  return (
-    <ol className="px-5 py-4">
-      {steps.map((s, i) => (
-        <li key={s.role} className="relative flex gap-3 pb-5 last:pb-0">
-          {i < steps.length - 1 && <span className={`absolute left-[15px] top-8 h-[calc(100%-24px)] w-0.5 ${s.state === 'done' ? 'bg-success-200' : 'bg-gray-100'}`} />}
-          <span className={`relative z-10 flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-theme-xs font-bold ${tone[s.state]}`}>{mark[s.state]}</span>
-          <div className="min-w-0 pt-0.5">
-            <p className="text-[11px] font-medium uppercase tracking-wide text-gray-400">{s.role}</p>
-            <p className={`text-theme-sm font-medium ${s.state === 'pending' ? 'text-gray-500' : 'text-gray-800'}`}>{s.name || '—'}</p>
-            {s.date && <p className="text-[11px] text-gray-400">{fmtDateTime(s.date)}</p>}
-            {s.remark && <p className={`mt-1 rounded-lg px-2.5 py-1.5 text-theme-xs italic ${s.state === 'rejected' ? 'bg-error-50 text-error-700' : 'bg-gray-50 text-gray-600'}`}>“{s.remark}”</p>}
-          </div>
-        </li>
-      ))}
-    </ol>
-  );
-}

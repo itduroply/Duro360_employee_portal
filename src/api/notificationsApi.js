@@ -33,6 +33,27 @@ export const notificationsApi = {
     return data.map(toNotification);
   },
 
+  // The latest notifications that have reached people, for the header bell.
+  // A sender (Super Admin, Admin with Notifications) can read every row, so
+  // the bell filters these down with isForMe() below.
+  async recentDelivered() {
+    const { data, error } = await supabase
+      .from('notifications')
+      .select('id, audience, scope, branches, dealer_codes, status, scheduled_at, sent_at, created_by_name, created_at')
+      .in('status', ['Sent', 'Scheduled'])
+      .order('created_at', { ascending: false })
+      .limit(100);
+    fail(error);
+    return data.map(toNotification);
+  },
+
+  // The signed-in person's own branch: selling branch for a dealer, HR branch for an employee.
+  async myBranch(isDealer) {
+    const { data, error } = await supabase.rpc(isDealer ? 'current_dealer_branch' : 'current_employee_branch');
+    fail(error);
+    return data || null;
+  },
+
   // Dealers with a portal login: [{ code, name, branch }]
   async dealers() {
     const { data, error } = await supabase.rpc('notification_dealers');
@@ -75,3 +96,17 @@ export const notificationsApi = {
     fail(error);
   },
 };
+
+// True when the notification was sent to this person. The same rule as the
+// notifications_select policy, for people who can read every row.
+export function isForMe(n, { isDealer, dealerCode, branch }) {
+  if (isDealer) {
+    if (n.audience !== 'DEALERS') return false;
+    if (n.scope === 'ALL') return true;
+    if (n.scope === 'SELECTED') return Boolean(dealerCode) && n.dealerCodes.includes(dealerCode);
+    return Boolean(branch) && n.branches.includes(branch);
+  }
+  if (n.audience !== 'EMPLOYEES') return false;
+  if (n.scope === 'ALL') return true;
+  return Boolean(branch) && n.branches.includes(branch);
+}

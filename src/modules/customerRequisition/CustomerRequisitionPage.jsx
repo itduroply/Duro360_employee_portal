@@ -6,20 +6,23 @@ import Modal from '../../components/common/Modal.jsx';
 import { SearchIcon } from '../../components/common/icons.jsx';
 import { TABLE_WRAPPER, TABLE, TABLE_HEAD, TH, TABLE_ROW, TD, TABLE_EMPTY } from '../../components/common/tableStyles.js';
 import { useAuth } from '../../context/AuthContext.jsx';
-import { DELETABLE } from './lib/constants.js';
+import { DELETABLE, statusText } from './lib/constants.js';
 import { buildPrintHtml } from './lib/printHtml.js';
 import { activityLog, deleteApplication, getApplication, listApplications, loadAccess, loadPeople } from './api/cvrApi.js';
 import { Pill } from './ui.jsx';
 import RequisitionForm from './RequisitionForm.jsx';
+import VendorForm from './VendorForm.jsx';
 import ApproversModal from './ApproversModal.jsx';
 import { useLiveRefresh } from '../../lib/liveRefresh.js';
 
 const TOAST_TONE = { success: 'text-success-600', error: 'text-error-600', info: 'text-brand-600' };
 const TOAST_MARK = { success: '✓', error: '✕', info: 'ℹ' };
 
-// Customer Requisition: the Customer / Vendor requisition flow of Cust-Ven-C.html,
-// on this portal's own tables, for people signed in to the portal.
-export default function CustomerRequisitionPage() {
+// Customer/Vendor Requisition. partyType 'Customer' is the flow of Cust-Ven-C.html,
+// 'Vendor' the flow of Ven-V.html. Both live in cvr_applications; the database keeps them apart.
+export default function CustomerRequisitionPage({ partyType = 'Customer' }) {
+  const isVendor = partyType === 'Vendor';
+  const moduleTitle = isVendor ? 'Vendor Requisition' : 'Customer Requisition';
   const { user: portalUser } = useAuth();
   const [session, setSession] = useState(null); // { me, isSuperAdmin, approvalType, canUse, missingApprovers }
   const [people, setPeople] = useState([]);
@@ -54,7 +57,7 @@ export default function CustomerRequisitionPage() {
         const access = await loadAccess();
         if (cancelled) return;
         if (!access?.canUse) {
-          setBoot({ loading: false, error: 'You have not been given access to Customer Requisition. Contact the administrator.' });
+          setBoot({ loading: false, error: 'You have not been given access to Customer/Vendor Requisition. Contact the administrator.' });
           return;
         }
         const list = await loadPeople().catch(() => []);
@@ -75,13 +78,13 @@ export default function CustomerRequisitionPage() {
   const loadApps = useCallback(async (quiet = false) => {
     if (!quiet) setListState({ loading: true, error: '' });
     try {
-      const [, rows] = await Promise.all([refreshAccess().catch(() => null), listApplications()]);
+      const [, rows] = await Promise.all([refreshAccess().catch(() => null), listApplications(partyType)]);
       setApps(rows);
       setListState({ loading: false, error: '' });
     } catch (err) {
       if (!quiet) setListState({ loading: false, error: err.message });
     }
-  }, [refreshAccess]);
+  }, [refreshAccess, partyType]);
 
   useEffect(() => {
     if (session && view.mode === 'list') loadApps();
@@ -94,14 +97,15 @@ export default function CustomerRequisitionPage() {
 
   const isOwn = useCallback((r) => String(r?.submitted_by_user_id) === String(session?.me?.id), [session]);
   // The Super Admin and approvers open every record; everyone else their own. The database checks this again.
-  const canEditRecord = useCallback((r) => Boolean(session && r && (session.isSuperAdmin || session.approvalType || isOwn(r))), [session, isOwn]);
+  const myApproval = isVendor ? session?.vendorApprovalType : session?.approvalType;
+  const canEditRecord = useCallback((r) => Boolean(session && r && (session.isSuperAdmin || myApproval || isOwn(r))), [session, myApproval, isOwn]);
   const canDeleteRecord = useCallback((r) => Boolean(session && r && DELETABLE.includes(r.status) && (session.isSuperAdmin || isOwn(r))), [session, isOwn]);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     if (!q) return apps;
-    return apps.filter((r) => [r.app_number, r.party_name, r.party_type, r.category, r.zone, r.status].some((v) => String(v || '').toLowerCase().includes(q)));
-  }, [apps, search]);
+    return apps.filter((r) => [r.app_number, r.party_name, r.category, r.zone, r.vendor_group, r.billing_city, r.vendor_code, r.status, statusText(r.status, partyType)].some((v) => String(v || '').toLowerCase().includes(q)));
+  }, [apps, search, partyType]);
 
   const personName = (id) => people.find((p) => String(p.id) === String(id))?.label || '';
 
@@ -183,16 +187,33 @@ export default function CustomerRequisitionPage() {
 
   if (boot.loading) {
     return (
-      <ModulePage title="Customer Requisition" live>
+      <ModulePage title={moduleTitle} live>
         <div className={`${TABLE_WRAPPER} ${TABLE_EMPTY}`}>Loading…</div>
       </ModulePage>
     );
   }
   if (boot.error) {
     return (
-      <ModulePage title="Customer Requisition" live>
+      <ModulePage title={moduleTitle} live>
         <Alert variant="error">{boot.error}</Alert>
       </ModulePage>
+    );
+  }
+
+  if (view.mode === 'form' && isVendor) {
+    return (
+      <>
+        <VendorForm
+          key={view.record?.id ?? 'new'}
+          record={view.record}
+          session={session}
+          people={people}
+          notify={notify}
+          onBack={() => setView({ mode: 'list', record: null })}
+          onSaved={() => setView({ mode: 'list', record: null })}
+        />
+        {toastStack}
+      </>
     );
   }
 
@@ -216,21 +237,22 @@ export default function CustomerRequisitionPage() {
     );
   }
 
-  const { me, isSuperAdmin, approvalType } = session;
-  const roleText = isSuperAdmin ? 'Super Admin' : approvalType ? `Approver (${approvalType})` : '';
-  const actions = [{ label: '+ New Application', variant: 'primary', onClick: openNew }];
+  const { me, isSuperAdmin } = session;
+  const missing = (isVendor ? session.vendorMissingApprovers : session.missingApprovers) || [];
+  const roleText = isSuperAdmin ? 'Super Admin' : myApproval ? `Approver (${myApproval})` : '';
+  const actions = [{ label: isVendor ? '+ New Vendor' : '+ New Application', variant: 'primary', onClick: openNew }];
   if (isSuperAdmin) actions.unshift({ label: 'Approvers', variant: 'secondary', onClick: () => setShowApprovers(true) });
 
   return (
     <ModulePage
-      title="My Applications"
+      title={isVendor ? 'Vendor Requisitions' : 'Customer Requisitions'}
       description={[me?.name, me?.employeeId, roleText].filter(Boolean).join(' · ')}
       live
       actions={actions}
     >
-      {session.missingApprovers?.length > 0 && (
+      {missing.length > 0 && (
         <Alert variant="warning">
-          No approver is set up for: {session.missingApprovers.join(', ')}. Applications cannot be submitted until {isSuperAdmin ? 'you add them under Approvers' : 'the Super Admin adds them'}.
+          No approver is set up for: {missing.join(', ')}. Applications cannot be submitted until {isSuperAdmin ? 'you add them under Approvers' : 'the Super Admin adds them'}.
         </Alert>
       )}
       {listState.error && <Alert variant="error">{listState.error}</Alert>}
@@ -259,9 +281,9 @@ export default function CustomerRequisitionPage() {
               <tr>
                 <th className={TH}>App No.</th>
                 <th className={TH}>Party Name</th>
-                <th className={TH}>Type</th>
+                <th className={TH}>{isVendor ? 'Group' : 'Type'}</th>
                 <th className={TH}>Category</th>
-                <th className={TH}>Zone</th>
+                <th className={TH}>{isVendor ? 'City' : 'Zone'}</th>
                 <th className={TH}>Date</th>
                 <th className={TH}>Status</th>
                 <th className={TH}>Actions</th>
@@ -275,7 +297,7 @@ export default function CustomerRequisitionPage() {
               )}
               {!listState.loading && filtered.length === 0 && (
                 <tr>
-                  <td colSpan={8} className={TABLE_EMPTY}>{apps.length ? 'No application matches your search.' : 'No applications yet. Click "+ New Application" to get started.'}</td>
+                  <td colSpan={8} className={TABLE_EMPTY}>{apps.length ? 'No application matches your search.' : (isVendor ? 'No vendor requisitions yet. Click "+ New Vendor" to start.' : 'No applications yet. Click "+ New Application" to get started.')}</td>
                 </tr>
               )}
               {!listState.loading &&
@@ -285,17 +307,20 @@ export default function CustomerRequisitionPage() {
                     <tr key={r.id} className={`${TABLE_ROW} ${canEdit ? 'cursor-pointer' : ''}`} onClick={() => canEdit && openEdit(r.id)}>
                       <td className={`${TD} whitespace-nowrap font-mono text-theme-xs text-brand-600`}>{r.app_number || '—'}</td>
                       <td className={`${TD} font-medium text-gray-800`}>{r.party_name || '—'}</td>
-                      <td className={TD}>{r.party_type || '—'}</td>
+                      <td className={TD}>{(isVendor ? r.vendor_group : r.party_type) || '—'}</td>
                       <td className={TD}>
                         <span className="block max-w-[160px] truncate" title={r.category || ''}>{r.category || '—'}</span>
                       </td>
-                      <td className={TD}>{r.zone || '—'}</td>
+                      <td className={TD}>{(isVendor ? r.billing_city : r.zone) || '—'}</td>
                       <td className={`${TD} whitespace-nowrap`}>{r.created_at ? new Date(r.created_at).toLocaleDateString('en-IN') : '—'}</td>
-                      <td className={TD}><Pill status={r.status || 'Draft'} /></td>
+                      <td className={TD}>
+                        <Pill status={r.status || 'Draft'} label={statusText(r.status, partyType)} />
+                        {isVendor && r.vendor_code && <span className="mt-0.5 block font-mono text-[11px] text-gray-500">{r.vendor_code}</span>}
+                      </td>
                       <td className={TD} onClick={(e) => e.stopPropagation()}>
                         <div className="flex gap-1.5">
-                          <Button variant="secondary" size="sm" title="Print/PDF" onClick={() => print(r.id)}>⎙</Button>
-                          <Button variant="secondary" size="sm" title="Download Excel" className="!text-[10px] !font-semibold !text-success-600" onClick={() => excel(r.id)}>XLS</Button>
+                          {!isVendor && <Button variant="secondary" size="sm" title="Print/PDF" onClick={() => print(r.id)}>⎙</Button>}
+                          {!isVendor && <Button variant="secondary" size="sm" title="Download Excel" className="!text-[10px] !font-semibold !text-success-600" onClick={() => excel(r.id)}>XLS</Button>}
                           {canEdit && <Button variant="secondary" size="sm" title="Edit" onClick={() => openEdit(r.id)}>✎</Button>}
                           {canDeleteRecord(r) && <Button variant="danger" size="sm" title="Delete" onClick={() => remove(r)}>✕</Button>}
                           {isSuperAdmin && <Button variant="secondary" size="sm" title="Activity history" onClick={() => showHistory(r)}>🕘</Button>}
@@ -333,6 +358,7 @@ export default function CustomerRequisitionPage() {
       {isSuperAdmin && (
         <ApproversModal
           open={showApprovers}
+          appKey={isVendor ? 'vendor_requisition' : 'customer_requisition'}
           people={people}
           notify={notify}
           onClose={() => {

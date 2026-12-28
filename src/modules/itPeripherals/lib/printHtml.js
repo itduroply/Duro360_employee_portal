@@ -60,7 +60,7 @@ export function buildPrintHtml(req) {
       </tr>
       <tr><td class="lbl">Designation</td><td>: ${xe(req.requester_designation)}</td><td class="lbl">Department</td><td>: ${xe(req.requester_department)}</td></tr>
       <tr><td class="lbl">Grade</td><td>: ${xe(req.requester_grade)}</td><td class="lbl">Branch / Location</td><td>: ${xe(req.requester_branch)}</td></tr>
-      <tr><td class="lbl">Justification</td><td colspan="3">: ${xe(req.justification)}</td></tr>
+      <tr><td class="lbl">Remarks</td><td colspan="3">: ${xe(req.justification)}</td></tr>
     </table>
 
     <table class="periph">

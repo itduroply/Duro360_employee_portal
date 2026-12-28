@@ -164,24 +164,12 @@ export default function ItPeripheralsPage() {
 
   const tabs = [access.canRaise || mine.length ? TAB_MINE : null, TAB_PENDING, TAB_ACTED, access.isIT ? TAB_ALL : null].filter(Boolean);
   const me = access.me || {};
-  const roleText = access.isSuperAdmin ? 'Super Admin' : access.isIT ? 'IT Head' : '';
   const isPending = tab === TAB_PENDING;
 
   return (
     <div className="flex flex-col gap-6">
       {/* Header */}
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-        <div className="flex items-center gap-4">
-          <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-brand-50 text-brand-600" aria-hidden="true">
-            <Icon name="laptop" className="h-6 w-6" />
-          </span>
-          <div>
-            <h1 className="text-title-sm font-semibold tracking-tight text-gray-900">IT Peripherals</h1>
-            <p className="mt-0.5 text-theme-sm text-gray-500">
-              {[me.name, me.employeeId, me.branch, roleText].filter(Boolean).join('  ·  ')}
-            </p>
-          </div>
-        </div>
+      <div className="flex justify-end">
         <div className="flex flex-wrap gap-2">
           {access.isSuperAdmin && (
             <button

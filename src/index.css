@@ -24,6 +24,82 @@ body {
   @apply rounded-full bg-gray-200;
 }
 
+/* Selected sidebar item (components/Sidebar/Sidebar.jsx): a soft red tab
+   that runs to the sidebar's edge, with curved
+   corners above and below it. */
+.nav-tab-active {
+  background-color: theme('colors.brand.100');
+}
+.nav-tab-active::before,
+.nav-tab-active::after {
+  content: '';
+  position: absolute;
+  right: 0;
+  width: 20px;
+  height: 20px;
+  pointer-events: none;
+}
+.nav-tab-active::before {
+  top: -20px;
+  border-bottom-right-radius: 20px;
+  box-shadow: 6px 6px 0 6px theme('colors.brand.100');
+}
+.nav-tab-active::after {
+  bottom: -20px;
+  border-top-right-radius: 20px;
+  box-shadow: 6px -6px 0 6px theme('colors.brand.100');
+}
+
+/* Header bell when there are new notifications (components/Header/Header.jsx):
+   the bell swings with its clapper, rings ripple out, a party face dances
+   and small sparkles twinkle. Stops for people who ask for reduced motion. */
+@keyframes notif-swing {
+  0%, 50%, 100% { transform: rotate(0); }
+  55% { transform: rotate(18deg); }
+  62% { transform: rotate(-16deg); }
+  69% { transform: rotate(12deg); }
+  76% { transform: rotate(-8deg); }
+  83% { transform: rotate(4deg); }
+}
+@keyframes notif-clapper {
+  0%, 50%, 100% { transform: rotate(0); }
+  57% { transform: rotate(-22deg); }
+  64% { transform: rotate(20deg); }
+  71% { transform: rotate(-14deg); }
+  78% { transform: rotate(8deg); }
+}
+@keyframes notif-ripple {
+  0% { transform: scale(0.85); opacity: 0.7; }
+  100% { transform: scale(1.6); opacity: 0; }
+}
+/* The party face pops in, then jumps, wiggles and dances. */
+@keyframes notif-party {
+  0% { transform: translateY(6px) scale(0.3) rotate(-40deg); opacity: 0; }
+  10% { transform: translateY(-5px) scale(1.2) rotate(10deg); opacity: 1; }
+  18% { transform: translateY(0) scale(1) rotate(0); }
+  28% { transform: translateY(-6px) scale(1.1) rotate(-12deg); }
+  36% { transform: translateY(0) scale(0.95, 1.05) rotate(0); }
+  46% { transform: translateY(-4px) rotate(14deg); }
+  56% { transform: translateY(0) rotate(-10deg); }
+  66% { transform: translateY(-2px) rotate(8deg); }
+  76% { transform: translateY(0) rotate(-4deg); }
+  100% { transform: translateY(0) scale(1) rotate(0); opacity: 1; }
+}
+@keyframes notif-twinkle {
+  0%, 100% { transform: scale(0.4) rotate(0); opacity: 0; }
+  50% { transform: scale(1.1) rotate(25deg); opacity: 1; }
+}
+@keyframes notif-badge {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.15); }
+}
+.animate-notif-swing { animation: notif-swing 2.4s ease-in-out infinite; }
+.animate-notif-clapper { animation: notif-clapper 2.4s ease-in-out infinite; }
+.animate-notif-ripple { animation: notif-ripple 2s ease-out infinite; }
+.animate-notif-party { animation: notif-party 2.6s ease-in-out infinite; transform-origin: 50% 90%; }
+.animate-notif-twinkle { animation: notif-twinkle 1.6s ease-in-out infinite; }
+.animate-notif-badge { animation: notif-badge 1.2s ease-in-out infinite; }
+
 /* Every animate-* class (login, dashboard, schemes) stops for people who
    ask the OS for reduced motion. */
 @media (prefers-reduced-motion: reduce) {

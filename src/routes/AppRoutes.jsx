@@ -66,7 +66,10 @@ function moduleRoutes() {
     <Route key="outstanding" path="outstanding" element={<OutstandingPage />} />,
     // <Route key="schemes" path="schemes" element={<SchemesPage />} />,
     <Route key="dealer-unlocking" path="dealer-unlocking" element={<CreditApprovalPage />} />,
-    <Route key="customer-requisition" path="customer-requisition" element={<CustomerRequisitionPage />} />,
+    // Customer/Vendor Requisition: one page per submenu item; "customer-requisition" alone opens Customer.
+    <Route key="customer-requisition" path="customer-requisition" element={<Navigate to="customer" replace />} />,
+    <Route key="customer-requisition-customer" path="customer-requisition/customer" element={<CustomerRequisitionPage key="Customer" partyType="Customer" />} />,
+    <Route key="customer-requisition-vendor" path="customer-requisition/vendor" element={<CustomerRequisitionPage key="Vendor" partyType="Vendor" />} />,
     <Route key="it-peripherals" path="it-peripherals" element={<ItPeripheralsPage />} />,
     <Route key="warranty" path="warranty" element={<WarrantyPage />} />,
     // <Route key="documents" path="documents" element={<DocumentsPage />} />,

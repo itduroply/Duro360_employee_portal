@@ -161,7 +161,8 @@ export function openDoc(b64) {
 }
 
 // Drop zone + list of attached files. files: [{ name, size, b64, stage? }]
-export function FileDrop({ files, onChange, onReject, title = 'Click or drop files to attach', hint = 'PDF, Word, Excel, images · up to 5 MB each' }) {
+// compact: a field-height button, for a form row of fields.
+export function FileDrop({ files, onChange, onReject, title = 'Click or drop files to attach', hint = 'PDF, Word, Excel, images · up to 5 MB each', compact = false }) {
   const ref = useRef(null);
   const [over, setOver] = useState(false);
 
@@ -193,16 +194,26 @@ export function FileDrop({ files, onChange, onReject, title = 'Click or drop fil
           setOver(false);
           add(e.dataTransfer.files);
         }}
-        className={`flex w-full items-center gap-4 rounded-2xl border-2 border-dashed px-5 py-4 text-left transition ${
-          over ? 'border-brand-400 bg-brand-50' : 'border-gray-200 bg-gray-50/70 hover:border-brand-300 hover:bg-brand-25'
-        }`}
+        className={`flex w-full items-center text-left transition ${
+          compact ? 'h-11 gap-2.5 rounded-xl border border-dashed px-3.5' : 'gap-4 rounded-2xl border-2 border-dashed px-5 py-4'
+        } ${over ? 'border-brand-400 bg-brand-50' : 'border-gray-200 bg-gray-50/70 hover:border-brand-300 hover:bg-brand-25'}`}
       >
-        <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-white text-xl shadow-theme-xs" aria-hidden="true">📎</span>
-        <span>
-          <span className="block text-theme-sm font-semibold text-gray-700">{title}</span>
-          <span className="block text-theme-xs text-gray-400">{hint}</span>
-        </span>
+        {compact ? (
+          <>
+            <span className="text-base" aria-hidden="true">📎</span>
+            <span className="truncate text-theme-sm text-gray-500">{files.length ? `${files.length} file${files.length === 1 ? '' : 's'} attached · add more` : 'Attach files'}</span>
+          </>
+        ) : (
+          <>
+            <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-white text-xl shadow-theme-xs" aria-hidden="true">📎</span>
+            <span>
+              <span className="block text-theme-sm font-semibold text-gray-700">{title}</span>
+              <span className="block text-theme-xs text-gray-400">{hint}</span>
+            </span>
+          </>
+        )}
       </button>
+      {compact && <p className="mt-1.5 text-theme-xs text-gray-400">{hint}</p>}
       <input
         ref={ref}
         type="file"
@@ -214,15 +225,15 @@ export function FileDrop({ files, onChange, onReject, title = 'Click or drop fil
           e.target.value = '';
         }}
       />
-      <FileList files={files} onRemove={(i) => onChange(files.filter((_, j) => j !== i))} />
+      <FileList files={files} onRemove={(i) => onChange(files.filter((_, j) => j !== i))} oneColumn={compact} />
     </div>
   );
 }
 
-export function FileList({ files, onRemove }) {
+export function FileList({ files, onRemove, oneColumn = false }) {
   if (!files?.length) return null;
   return (
-    <ul className="mt-3 grid gap-2 sm:grid-cols-2">
+    <ul className={`mt-3 grid gap-2 ${oneColumn ? '' : 'sm:grid-cols-2'}`}>
       {files.map((f, i) => (
         <li key={`${f.name}-${i}`} className="flex items-center gap-3 rounded-xl border border-gray-200 bg-white px-3 py-2 shadow-theme-xs">
           <span className="text-lg" aria-hidden="true">{fileIcon(f.name)}</span>

@@ -38,3 +38,22 @@ export const DELETABLE = ['Draft', 'New', 'Disapproved'];
 // Statuses that show the For Office Use block.
 export const OFFICE_USE_STATUSES = ['Draft', 'New', 'Approved By LAO', 'Approved By Management', 'Disapproved By LAO', 'Disapproved By Management', 'Sent To HO', 'Certificate Issued'];
 
+// ── Vendor Requisition (Ven-V.html) ─────────────────────────────
+export const VENDOR_GROUPS = ['Capital Goods', 'Loan', 'Service Provider', 'Supplier', 'Transporter'];
+
+export const VENDOR_CATS = ["Supplier-Raw Materials (Indigenous) (00511)", "Supplier-Raw Materials (Imported) (00512)", "Supplier-Chemical & Stores (Imported) (00513)", "Supplier-Chemicals & Stores (Indigenous) (00514)", "Supplier-Trading Goods (Indigenous) (00515)", "Supplier-Trading Goods (Imported) (00518)", "Supplier-Land (00501)", "Supplier-Capital Assets (00516)", "Supplier-Miscellaneous (00519)", "Service Provider-Commission (00535)", "Service Provider-Transporters (00536)", "Service Provider-Contractors (00537)", "Service Provider-Others (00539)", "Loans-Term Loan From Banks (Secured) (00117)", "Loans-Other Loans From Banks (Unsecured) (00211)", "Loans-Other Loans From Companies (Unsecured) (00212)", "Loans-Loans From Others (Unsecured) (00213)", "Trade Payable-Bill Discounted (00510)", "Trade Payable-Advances Against Booking Of Plots & Houses (00525)", "Adv from Customer-Advances From Agents And Customers (00522)", "Sec. Dep. & Lia.-Deposits From Agents And Customers (00521)"];
+
+export const VENDOR_GST_CATEGORIES = ['Regular (Domestic Tarrif Area - DTA)', 'Import (Foreign Supplier)', 'India Customs', 'SEZ Unit or SEZ Developer - Bonded', 'SEZ Unit or SEZ Developer - Non Bonded', 'Deemed Imports', 'Composition Taxable Person'];
+
+export const TDS_TYPES = ['Company', 'Other', 'Not Applicable'];
+
+export const TDS_SECTIONS = ["None", "TD01-COM-TDS FOR MATS. PURCHASE-194Q@0.1%", "TD02-NON-COM-TDS FOR MATS. PURCHASE-194Q@0.1%", "TD03-NON-COM-TDS FOR PROF. SERVICE-194J@10%", "TD04-COM-TDS FOR PROF. SERVICE-194J@10%", "TD05-NON-COM-TDS FOR TECH. SERVICE-194J@2%", "TD06-COM-TDS FOR TECH. SERVICE-194J@2%", "TD07-NON-COM-TDS FOR COMMISSION OR BROKERAGE-194H@2%", "TD08-NON-COM-TDS FOR CONTRACTORS-194C@1%", "TD09-COM-TDS FOR CONTRACTORS-194C@2%", "TD10-COM-TDS FOR COMMISSION OR BROKERAGE-194H@2%", "TD11-COM-TDS FOR RENT ON LAND&BUILDING,F&F-194I@10%", "TD12-NON-COM-TDS FOR RENT ON LAND&BUILDING,F&F-194I@10%", "TD13-NON-COM-TDS FOR RENT ON P&M AND EQUIPMENT-194I@2%", "TD14-COM-TDS FOR RENT ON P&M AND EQUIPMENT-194I@2%", "TD15-NON-COM-TDS FOR INTEREST(OTHERS)-194A@10%", "TD16-COM-TDS FOR INTEREST(OTHERS)-194A@10%", "TD17-FIRM-TDS FOR CONTRACTORS-194C@2%", "TD18-NON-COM-TDS FOR GIFT-194R@10%", "TD19-COM-TDS FOR GIFT-194R@10%", "TD20-COM-TDS FOR MATS. PURCHASE-194Q@0.1%", "TD21-NON-COM-TDS FOR MATS. PURCHASE-194Q@0.1%"];
+
+export const MSME_CATEGORIES = ['Micro Enterprise', 'Small Enterprise', 'Medium Enterprise', 'Others'];
+
+// Vendor statuses read better with these words. The stored status stays the same.
+const VENDOR_STATUS_TEXT = { Submitted: 'Pending Accounts', 'ACC-L1 Approved': 'Pending EDP' };
+export function statusText(status, partyType) {
+  if (partyType === 'Vendor') return VENDOR_STATUS_TEXT[status] || status || 'Draft';
+  return status || 'Draft';
+}
