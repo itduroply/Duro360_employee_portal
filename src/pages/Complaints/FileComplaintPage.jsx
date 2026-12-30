@@ -414,6 +414,14 @@ function Req({ children, note }) {
   );
 }
 
+function Optional({ children }) {
+  return (
+    <>
+      {children} <span className="ml-1 text-theme-xs font-normal text-gray-400">(optional)</span>
+    </>
+  );
+}
+
 // The amount box shows Indian commas (2,60,000) while the form keeps plain digits (260000).
 // One decimal point and at most two decimals are kept.
 function amountDigits(value) {
@@ -1365,7 +1373,8 @@ function FileComplaintForm({ onReset }) {
 
   // Lines with a defective quantity are the ones the complaint is about.
   const involvedLines = useMemo(() => lines.filter((l) => Number(defects[l.line_key]?.qty) > 0), [lines, defects]);
-  // A complaint (Dealer or End-Customer) with a termite nature as the primary or secondary nature needs a termite certificate.
+  // A complaint (Dealer or End-Customer) with a termite nature as the primary or secondary nature shows the termite
+  // questions (required) and the termite certificate upload (optional).
   const termiteNames = natures.filter((n) => n.needsTermite).map((n) => n.name);
   // Checked as soon as TERMITE is picked, even before the defective quantity is typed, and also for
   // products added while editing.
@@ -1432,9 +1441,7 @@ function FileComplaintForm({ onReset }) {
     if (!coordinatorEdit && !form.remarks.trim()) e.remarks = 'Enter the Dealer remarks.';
     if (!coordinatorEdit && !form.branchRemarks.trim()) e.branchRemarks = 'Enter the Branch remarks.';
     if (isEdit && pageAccess?.isCoordinator && !form.coordinatorRemarks.trim()) e.coordinatorRemarks = 'Enter the Coordinator remarks.';
-    // Older End-Customer complaints have no certificate, so only a new filing needs one.
-    if (isEndCustomer && !isEdit && certificate.length === 0) e.certificate = 'Attach the guarantee certificate.';
-    if (needsTermite && termite.length === 0) e.termite = 'Attach the termite certificate. Termite is chosen as a nature of complaint.';
+    // The guarantee certificate (End-Customer) and the termite certificate are optional.
     if (needsTermite && !coordinatorEdit) {
       const missing = TERMITE_QUESTIONS.some(([k]) => !termiteChecks[k]) || (termiteChecks.other_brands === 'YES' && !termiteChecks.other_brands_affected);
       if (missing) e.termiteChecks = 'Answer all the termite questions.';
@@ -1688,7 +1695,7 @@ function FileComplaintForm({ onReset }) {
   const steps = [
     { id: 'step-parties', letter: 'A', title: 'Dealer', done: partiesDone },
     { id: 'step-invoice', letter: 'B', title: 'Invoice & amount', done: Boolean(form.invoiceNo) && involvedLines.length > 0 && Number(form.amount) > 0 },
-    { id: 'step-evidence', letter: 'C', title: 'Evidence', done: invoiceFile.length > 0 && photos.length >= (isEdit ? 1 : MIN_PHOTOS) && (!isEndCustomer || isEdit || certificate.length > 0) && (!needsTermite || termite.length > 0) },
+    { id: 'step-evidence', letter: 'C', title: 'Evidence', done: invoiceFile.length > 0 && photos.length >= (isEdit ? 1 : MIN_PHOTOS) },
   ];
 
   if (isEdit && (editState.loading || editState.error)) {
@@ -2172,7 +2179,7 @@ function FileComplaintForm({ onReset }) {
                     id="complaint-certificate-file"
                     readOnly={coordinatorEdit}
                     urls={fileUrls}
-                    label={<Req>Guarantee Certificate</Req>}
+                    label={<Optional>Guarantee Certificate</Optional>}
                     title="Attach guarantee certificate"
                     hint="PDF, JPG or PNG · 1 file"
                     icon={UPLOAD_ICONS.certificate}
@@ -2190,7 +2197,7 @@ function FileComplaintForm({ onReset }) {
                     id="complaint-termite-file"
                     readOnly={coordinatorEdit}
                     urls={fileUrls}
-                    label={<Req>Termite Certificate</Req>}
+                    label={<Optional>Termite Certificate</Optional>}
                     title="Attach termite certificate"
                     hint="PDF, JPG or PNG · 1 to 5 files"
                     icon={UPLOAD_ICONS.termite}

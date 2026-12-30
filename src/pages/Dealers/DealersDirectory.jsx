@@ -17,8 +17,9 @@ import {
 
 const PAGE_SIZE = 20;
 const BULK_CHUNK = 20;
-const DEFAULT_PASSWORD = 'Test@123';
-const EMPTY_FORM = { dealerCode: '', password: DEFAULT_PASSWORD };
+// A Dealer's default password is its own code followed by @123, e.g. C30001@123.
+const dealerDefaultPassword = (code) => `${normalizeDealerCode(code)}@123`;
+const EMPTY_FORM = { dealerCode: '', password: '' };
 
 function formatCurrency(value) {
   if (value === null || value === undefined) return '—';
@@ -37,7 +38,7 @@ function normalizeRow(row) {
   // sheet only needs the code (and optionally a password).
   return {
     dealerCode: normalizeDealerCode(get('dealer code', 'code', 'customer code', 'customer_code')),
-    password: get('password') || DEFAULT_PASSWORD,
+    password: get('password') || dealerDefaultPassword(get('dealer code', 'code', 'customer code', 'customer_code')),
   };
 }
 
@@ -81,8 +82,9 @@ function ManageDealerLogins() {
     setAddedNotice('');
     setIsAdding(true);
     try {
-      const { user: created } = await usersApi.createDealer(form);
-      setAddedNotice(`Dealer login created for ${created.name}: ${created.dealerCode} / ${form.password}`);
+      const password = form.password || dealerDefaultPassword(form.dealerCode);
+      const { user: created } = await usersApi.createDealer({ ...form, password });
+      setAddedNotice(`Dealer login created for ${created.name}: ${created.dealerCode} / ${password}`);
       setForm(EMPTY_FORM);
       setShowAddForm(false);
       await loadDealers();
@@ -164,9 +166,9 @@ function ManageDealerLogins() {
             <TextInput
               id="dealer-password"
               label="Password"
+              placeholder="Leave blank for DealerCode@123"
               value={form.password}
               onChange={(e) => setForm((f) => ({ ...f, password: e.target.value }))}
-              required
             />
           </div>
 
@@ -287,8 +289,8 @@ export default function DealersDirectory() {
     setLoginNotice('');
     setCreatingCode(dealer.customer_code);
     try {
-      await usersApi.createDealer({ dealerCode: dealer.customer_code, password: DEFAULT_PASSWORD });
-      setLoginNotice(`Login created for ${dealer.customer_name}: ${dealer.customer_code} / ${DEFAULT_PASSWORD}`);
+      await usersApi.createDealer({ dealerCode: dealer.customer_code, password: dealerDefaultPassword(dealer.customer_code) });
+      setLoginNotice(`Login created for ${dealer.customer_name}: ${dealer.customer_code} / ${dealerDefaultPassword(dealer.customer_code)}`);
       await loadLogins();
     } catch (err) {
       setError(err.message || 'Could not create this login.');
@@ -310,7 +312,7 @@ export default function DealersDirectory() {
     const targets = pendingInZone;
     if (targets.length === 0) return;
     const scope = zoneFilter || 'all zones';
-    if (!window.confirm(`Create ${targets.length} Dealer logins for ${scope}? Password will be ${DEFAULT_PASSWORD}.`)) return;
+    if (!window.confirm(`Create ${targets.length} Dealer logins for ${scope}? Password will be DealerCode@123 (e.g. C30001@123).`)) return;
 
     setError('');
     setLoginNotice('');
@@ -324,7 +326,7 @@ export default function DealersDirectory() {
         // failed and stay without a login, so a second click retries them.
         try {
           const { results } = await usersApi.bulkCreateDealers(
-            chunk.map((d) => ({ dealerCode: d.customer_code, password: DEFAULT_PASSWORD }))
+            chunk.map((d) => ({ dealerCode: d.customer_code, password: dealerDefaultPassword(d.customer_code) }))
           );
           results.forEach((r) => (r.ok ? (created += 1) : failed.push(`${r.dealerCode}: ${r.message}`)));
           setBulkProgress({ done: Math.min(i + chunk.length, targets.length), total: targets.length });
@@ -336,7 +338,7 @@ export default function DealersDirectory() {
       setBulkProgress(null);
       await loadLogins().catch(() => {});
     }
-    setLoginNotice(`${created} logins created for ${scope}. Password: ${DEFAULT_PASSWORD}.`);
+    setLoginNotice(`${created} logins created for ${scope}. Password: DealerCode@123.`);
     if (failed.length) {
       setError(`${failed.length} failed. ${failed.slice(0, 3).join(' | ')}${failed.length > 3 ? ' …' : ''}`);
     }
