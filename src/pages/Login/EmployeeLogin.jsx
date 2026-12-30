@@ -34,12 +34,20 @@ export default function EmployeeLogin() {
     return () => clearTimeout(timer);
   }, [resendIn]);
 
-  async function sendCode(isResend) {
-    await requestLoginOtp(email);
+  function sendCode(isResend) {
+    // Show the code screen straight away. The server stores the code before it
+    // tries to mail it, so a slow or failed mail send (for example an SMTP
+    // outage) must not trap the user on the email step: the code box still
+    // needs to appear so they can enter a code. verifyLoginOtp is the real
+    // gate — only a valid code gets anyone in.
     setOtp('');
     setResendIn(RESEND_SECONDS);
     setStep('otp');
     setInfoMessage(isResend ? 'A new code was sent. Please use the latest one.' : '');
+    // Fire and forget: do not block the UI on the mail round trip.
+    requestLoginOtp(email).catch(() => {
+      setInfoMessage('If the code does not arrive by email, please contact the admin — it may be a mail server issue.');
+    });
   }
 
   async function handleSubmit(e) {
@@ -50,7 +58,7 @@ export default function EmployeeLogin() {
 
     try {
       if (step === 'email') {
-        await sendCode(false);
+        sendCode(false);
       } else {
         const loggedInUser = await verifyLoginOtp(email, otp);
         const from = location.state?.from;
@@ -71,7 +79,7 @@ export default function EmployeeLogin() {
     setErrorMessage('');
     setIsSubmitting(true);
     try {
-      await sendCode(true);
+      sendCode(true);
     } catch (err) {
       setErrorMessage(err.message || 'Something went wrong. Please try again later.');
     } finally {
