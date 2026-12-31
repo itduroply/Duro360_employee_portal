@@ -132,6 +132,8 @@ export const creditApi = {
         email: e.email,
         mobile: e.mobile_no,
         role: e.role_name,
+        // Extra roles on top of the main role, e.g. ['EDP'].
+        extraRoles: e.extra_role_names ?? [],
         sellingBranchIds,
         sellingBranches: sellingBranchIds.map((id) => branchById.get(id)).filter(Boolean),
         rules: (rulesByRequester.get(e.employee_id) ?? [])
@@ -175,6 +177,8 @@ export const creditApi = {
       employeeName: form.name,
       mobileNo: form.mobile,
       roleName: form.role,
+      // For now EDP is the only extra role (see supabase/functions/_shared/credit/roles.ts).
+      extraRoleNames: form.extraEdp && form.role !== 'EDP' ? ['EDP'] : [],
       sellingBranchIds: form.role === 'Requester' ? form.sellingBranchIds.map(Number) : [],
       approvalRules: form.role === 'Requester'
         ? [...form.rules]

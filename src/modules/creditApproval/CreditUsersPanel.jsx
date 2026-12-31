@@ -17,7 +17,7 @@ import { Req, useList } from './components.jsx';
 // daysOperator '' = no days test. join says how the amount and days tests combine.
 const EMPTY_RULE = { kind: 'amount', operator: '<', amount: '', upperAmount: '', daysOperator: '', days: '', upperDays: '', join: 'AND', approverId: '', secondApproverId: null, dealers: [] };
 const EMPTY_DEALER_RULE = { ...EMPTY_RULE, kind: 'dealer' };
-const EMPTY_FORM = { employeeCode: '', name: '', email: '', mobile: '', role: '', sellingBranchIds: [], rules: [{ ...EMPTY_RULE }] };
+const EMPTY_FORM = { employeeCode: '', name: '', email: '', mobile: '', role: '', extraEdp: false, sellingBranchIds: [], rules: [{ ...EMPTY_RULE }] };
 
 function validate(form, adding) {
   const errors = {};
@@ -482,6 +482,7 @@ function UserForm({ editing, masters, fixedRole, onDone, onCancel }) {
     editing
       ? {
           employeeCode: editing.code, name: editing.name, email: editing.email, mobile: editing.mobile || '', role: editing.role,
+          extraEdp: (editing.extraRoles ?? []).includes('EDP'),
           sellingBranchIds: editing.sellingBranchIds.map(String),
           rules: editing.rules.length
             ? editing.rules.map((r) => ({ kind: r.dealers?.length ? 'dealer' : 'amount', dealers: r.dealers ?? [], operator: r.operator, amount: String(r.amount), upperAmount: r.upperAmount == null ? '' : String(r.upperAmount), daysOperator: r.daysOperator ?? '', days: r.days === '' || r.days == null ? '' : String(r.days), upperDays: r.upperDays === '' || r.upperDays == null ? '' : String(r.upperDays), join: r.join ?? 'AND', approverId: String(r.approverId), secondApproverId: r.secondApproverId ? String(r.secondApproverId) : null }))
@@ -574,6 +575,17 @@ function UserForm({ editing, masters, fixedRole, onDone, onCancel }) {
       <div className="mb-1 grid grid-cols-1 gap-x-6 sm:grid-cols-2">
         <div className="mb-4">
           <TextInput id="cu-role" label="Credit role" value={form.role} disabled readOnly />
+          {form.role && form.role !== 'EDP' && (
+            <label className="mt-2 flex cursor-pointer items-center gap-2 text-theme-sm text-gray-700">
+              <input
+                type="checkbox"
+                checked={form.extraEdp}
+                onChange={(e) => set('extraEdp', e.target.checked)}
+                className="h-4 w-4 rounded border-gray-300 text-brand-600 focus:ring-brand-500"
+              />
+              Also give EDP access (can see all requests and close them)
+            </label>
+          )}
         </div>
         {form.role === 'Requester' && (
           <BranchMultiSelect branches={masters.sellingBranches} value={form.sellingBranchIds} onChange={(ids) => set('sellingBranchIds', ids)} error={errors.sellingBranchIds} />
@@ -621,7 +633,9 @@ export default function CreditUsersPanel({ role }) {
   const [revokeError, setRevokeError] = useState('');
   const [busy, setBusy] = useState(false);
 
-  const users = (data?.users ?? []).filter((u) => u.role === role);
+  // People whose main role is this one, plus (on the EDP tab) people who hold it as an extra role.
+  const users = (data?.users ?? []).filter((u) => u.role === role || (u.extraRoles ?? []).includes(role));
+  const isExtra = (u) => u.role !== role;
   const masters = { sellingBranches: data?.sellingBranches ?? [], approvers: data?.approvers ?? [], dealers: data?.dealers ?? [] };
   const approverName = (id) => masters.approvers.find((a) => a.id === Number(id))?.name ?? '—';
 
@@ -703,7 +717,10 @@ export default function CreditUsersPanel({ role }) {
                     {u.name}
                     <p className="text-theme-xs font-normal text-gray-500">{u.code}</p>
                   </td>
-                  <td className={TD}>{u.role}</td>
+                  <td className={TD}>
+                    {u.role}
+                    {(u.extraRoles ?? []).map((r) => <span key={r} className={`${CHIP_LIGHT} ml-1.5`}>+ {r}</span>)}
+                  </td>
                   <td className={TD}>{u.email}</td>
                   <td className={TD}>
                     <div className="flex max-w-[220px] flex-wrap gap-1.5 whitespace-normal">
@@ -726,6 +743,9 @@ export default function CreditUsersPanel({ role }) {
                     )}
                   </td>
                   <td className={`${TD} text-right`}>
+                    {isExtra(u) ? (
+                      <span className="text-theme-xs text-gray-500">Extra role. Change it under {u.role}.</span>
+                    ) : (
                     <div className="flex justify-end gap-4">
                       <button
                         type="button"
@@ -749,6 +769,7 @@ export default function CreditUsersPanel({ role }) {
                         Revoke
                       </button>
                     </div>
+                    )}
                   </td>
                 </tr>
               ))}
