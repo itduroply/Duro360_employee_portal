@@ -19,15 +19,18 @@ const ROLE_TABS = {
   godown: ['All Requests'],
 };
 const USERS_TAB = 'Credit Users';
+const ROLE_LABELS = { requester: 'Requester', approver: 'Approver', edp: 'EDP', godown: 'Godown' };
 
 // Dealer Unlocking: credit approval for dealers. Requester, Approver, EDP and
 // Godown each get their own tabs. Godown sees the EDP screen, view only. The role comes from the person's credit approval
-// record. The rules behind every action live in the credit Edge Functions.
+// record. A person can hold more than one role (for example Requester + EDP): then a role switch is shown
+// above the tabs. The rules behind every action live in the credit Edge Functions.
 export default function CreditApprovalPage() {
   const { user } = useAuth();
   const isSuperAdmin = Boolean(user?.roles?.includes('SUPERADMIN'));
 
-  const [role, setRole] = useState(null);
+  const [role, setRole] = useState(null); // the role being viewed now
+  const [roles, setRoles] = useState([]); // every credit role this person holds
   const [loadingRole, setLoadingRole] = useState(true);
   const [error, setError] = useState('');
   const [tab, setTab] = useState('');
@@ -37,8 +40,9 @@ export default function CreditApprovalPage() {
     let cancelled = false;
     creditApi
       .getUserRole()
-      .then(({ role: r }) => {
+      .then(({ role: r, roles: all }) => {
         if (cancelled) return;
+        setRoles((all?.length ? all : [r]).filter((x) => ROLE_TABS[x]));
         setRole(r);
         setTab(ROLE_TABS[r]?.[0] ?? USERS_TAB);
       })
@@ -54,6 +58,13 @@ export default function CreditApprovalPage() {
   }, []);
 
   const tabs = [...(ROLE_TABS[role] ?? []), ...(isSuperAdmin ? [USERS_TAB] : [])];
+
+  const switchRole = (label) => {
+    const next = Object.keys(ROLE_LABELS).find((k) => ROLE_LABELS[k] === label);
+    if (!next || next === role) return;
+    setRole(next);
+    setTab(ROLE_TABS[next][0]);
+  };
 
   let body = null;
   if (tab === USERS_TAB && isSuperAdmin) body = (
@@ -82,6 +93,13 @@ export default function CreditApprovalPage() {
           {isSuperAdmin
             ? 'You have no credit approval role yourself. You can still add and manage employees under Credit Users.'
             : `${error} Ask the administrator to add you to credit approval.`}
+        </div>
+      )}
+
+      {roles.length > 1 && (
+        <div className="mb-4">
+          <p className="mb-2 text-theme-xs font-semibold uppercase tracking-wide text-gray-500">View as</p>
+          <TabBar tabs={roles.map((r) => ROLE_LABELS[r])} active={ROLE_LABELS[role]} onChange={switchRole} />
         </div>
       )}
 
