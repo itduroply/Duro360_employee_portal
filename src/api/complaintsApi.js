@@ -1,4 +1,5 @@
 import { supabase } from '../lib/supabaseClient';
+import { refreshAfter401, SESSION_RETRY_MESSAGE } from '../lib/sessionRefresh';
 
 // Complaints filed by the Duro team. Reads go straight to the table (Row Level
 // Security lets only a Super Admin, or an Admin granted `complaints`, in).
@@ -60,14 +61,10 @@ async function invokeApprovals(action, payload = {}) {
   const send = () => supabase.functions.invoke('complaint-approvals', { body: { action, payload } });
   let { data, error } = await send();
   // A 401 usually means the token ran out while the tab was in the background.
-  // Refresh and retry once; if it still fails, the login is over.
+  // Refresh and retry once. Never sign out here: see refreshAfter401().
   if (error?.context?.status === 401) {
-    const { data: refreshed, error: refreshError } = await supabase.auth.refreshSession();
-    if (!refreshError && refreshed?.session) ({ data, error } = await send());
-    if (error?.context?.status === 401) {
-      await supabase.auth.signOut();
-      throw new Error('Your session has expired. Please log in again.');
-    }
+    if (await refreshAfter401()) ({ data, error } = await send());
+    if (error?.context?.status === 401) throw new Error(SESSION_RETRY_MESSAGE);
   }
   if (error) {
     let message = error.message;

@@ -8,26 +8,22 @@
 // This file only reshapes what the functions return into what the screens use.
 
 import { supabase } from '../../../lib/supabaseClient.js';
+import { refreshAfter401, SESSION_RETRY_MESSAGE } from '../../../lib/sessionRefresh.js';
 import { shortId } from '../lib/format.js';
 
 // Calls one function. A failed call throws an Error with the function's own
 // message (for example "Remark is mandatory to approve a request.").
 //
 // A 401 usually means the login token ran out (for example after the tab sat in
-// the background). The session is refreshed and the call is sent once more. If
-// that still fails, the login is over: sign out so the app returns to the login
-// page, instead of showing "Unauthorized" on every screen.
+// the background). The session is refreshed and the call is sent once more.
+// This never signs the user out: see lib/sessionRefresh.js.
 async function call(name, body) {
   let { data, error } = await supabase.functions.invoke(`credit-${name}`, { body: body ?? {} });
   if (error?.context?.status === 401) {
-    const { data: refreshed, error: refreshError } = await supabase.auth.refreshSession();
-    if (!refreshError && refreshed?.session) {
+    if (await refreshAfter401()) {
       ({ data, error } = await supabase.functions.invoke(`credit-${name}`, { body: body ?? {} }));
     }
-    if (error?.context?.status === 401) {
-      await supabase.auth.signOut();
-      throw new Error('Your session has expired. Please log in again.');
-    }
+    if (error?.context?.status === 401) throw new Error(SESSION_RETRY_MESSAGE);
   }
   if (error) {
     let message = error.message;

@@ -1,4 +1,5 @@
 import { supabase } from '../lib/supabaseClient';
+import { refreshAfter401, SESSION_RETRY_MESSAGE } from '../lib/sessionRefresh';
 
 // Thin wrapper around the manage-users Edge Function (see
 // supabase/functions/manage-users/index.ts for why this can't just be a
@@ -12,18 +13,13 @@ import { supabase } from '../lib/supabaseClient';
 // A 401 ("Invalid or expired session.") usually means the login token ran out
 // while the tab sat in the background (browsers slow down timers there, so the
 // automatic refresh can be late). Refresh the session and send the call once
-// more. Only if that also fails is the login really over: sign out so the app
-// returns to the login page.
+// more. This never signs the user out: see lib/sessionRefresh.js.
 async function invoke(action, payload = {}) {
   const send = () => supabase.functions.invoke('manage-users', { body: { action, payload } });
   let { data, error } = await send();
   if (error?.context?.status === 401) {
-    const { data: refreshed, error: refreshError } = await supabase.auth.refreshSession();
-    if (!refreshError && refreshed?.session) ({ data, error } = await send());
-    if (error?.context?.status === 401) {
-      await supabase.auth.signOut();
-      throw new Error('Your session has expired. Please log in again.');
-    }
+    if (await refreshAfter401()) ({ data, error } = await send());
+    if (error?.context?.status === 401) throw new Error(SESSION_RETRY_MESSAGE);
   }
   if (error) {
     let message = error.message;

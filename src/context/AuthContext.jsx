@@ -13,7 +13,14 @@ async function loadUser(authUser) {
     .eq('id', authUser.id)
     .single();
 
-  if (error || !profile) {
+  // PGRST116 = no row. Any other error is the network or the server, not the
+  // account: mark it so tryResume() retries instead of showing the login page.
+  if (error && error.code !== 'PGRST116') {
+    const err = new Error(`Could not load your profile (${error.message}). Please try again.`);
+    err.retryable = true;
+    throw err;
+  }
+  if (!profile) {
     throw new Error('No profile found for this account. Contact the administrator.');
   }
   if (profile.status !== 'ACTIVE') {
@@ -71,13 +78,22 @@ export function AuthProvider({ children }) {
         setIsLoading(false);
         return;
       }
-      try {
-        setUser(await loadUser(authUser));
-      } catch (err) {
-        setUser(null);
-      } finally {
-        setIsLoading(false);
+      // A user stays logged in until they press Logout. A network drop while
+      // loading the profile must not send them to the login page, so retry
+      // (1s, 2s, 4s, 8s). The session itself is never removed here.
+      for (let attempt = 0; ; attempt++) {
+        try {
+          setUser(await loadUser(authUser));
+          break;
+        } catch (err) {
+          if (!err.retryable || attempt >= 4) {
+            setUser(null);
+            break;
+          }
+          await new Promise((resolve) => setTimeout(resolve, 1000 * 2 ** attempt));
+        }
       }
+      setIsLoading(false);
     }
     tryResume();
 
