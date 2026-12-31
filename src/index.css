@@ -2,6 +2,12 @@
 @tailwind components;
 @tailwind utilities;
 
+/* Hide Edge's built-in password eye; the login form has its own show/hide toggle. */
+input[type='password']::-ms-reveal,
+input[type='password']::-ms-clear {
+  display: none;
+}
+
 body {
   @apply bg-gray-50 font-sans font-normal text-gray-500 antialiased;
 }

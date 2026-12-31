@@ -1,6 +1,7 @@
 import { LABEL, INPUT, INPUT_OK, INPUT_ERROR, HINT_ERROR } from './formStyles.js';
 
-export default function TextInput({ label, id, error, hint, icon, variant = 'boxed', className = '', ...props }) {
+// `trailing` is an optional element pinned to the right edge (e.g. a show/hide button).
+export default function TextInput({ label, id, error, hint, icon, trailing, variant = 'boxed', className = '', ...props }) {
   const fieldClasses =
     variant === 'underline'
       ? `w-full border-0 border-b bg-transparent px-0.5 pb-2 text-sm text-gray-800 transition-colors duration-150 focus:outline-none focus:ring-0 ${
@@ -25,7 +26,8 @@ export default function TextInput({ label, id, error, hint, icon, variant = 'box
             {icon}
           </span>
         )}
-        <input id={id} className={`${fieldClasses} ${className}`} {...props} />
+        <input id={id} className={`${fieldClasses} ${trailing ? 'pr-12' : ''} ${className}`} {...props} />
+        {trailing && <span className="absolute inset-y-0 right-0 flex items-center pr-3">{trailing}</span>}
       </div>
       {error ? <p className={HINT_ERROR}>{error}</p> : hint && <p className="mt-1.5 text-theme-xs text-gray-500">{hint}</p>}
     </div>

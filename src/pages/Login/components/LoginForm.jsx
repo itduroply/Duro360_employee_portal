@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import TextInput from '../../../components/common/TextInput.jsx';
 import Button from '../../../components/common/Button.jsx';
 import { MailIcon, LockIcon, ArrowRightIcon } from './icons.jsx';
@@ -9,6 +10,8 @@ const FIELD = '!rounded-none focus:!border-duro-500 focus:!ring-duro-500/10';
 // Work email + password. (The OTP login form is in git history; the
 // employee-login-otp function stays deployed so it can come back.)
 export default function LoginForm({ email, setEmail, password, setPassword, errorMessage, isSubmitting, onSubmit }) {
+  const [showPassword, setShowPassword] = useState(false);
+
   return (
     <form onSubmit={onSubmit} noValidate className="flex flex-col">
       <TextInput
@@ -30,11 +33,23 @@ export default function LoginForm({ email, setEmail, password, setPassword, erro
       <TextInput
         id="password"
         label="Password"
-        type="password"
+        type={showPassword ? 'text' : 'password'}
         variant="boxed"
         autoComplete="current-password"
         placeholder="Enter your password"
         icon={<LockIcon />}
+        trailing={
+          // 🙈 = hidden (eyes closed), 🐵 = visible (eyes open)
+          <button
+            type="button"
+            onClick={() => setShowPassword((v) => !v)}
+            aria-label={showPassword ? 'Hide password' : 'Show password'}
+            title={showPassword ? 'Hide password' : 'Show password'}
+            className="flex h-8 w-8 items-center justify-center text-xl leading-none transition-transform hover:scale-110 focus:outline-none"
+          >
+            <span aria-hidden="true">{showPassword ? '🐵' : '🙈'}</span>
+          </button>
+        }
         className={FIELD}
         value={password}
         onChange={(e) => setPassword(e.target.value)}
