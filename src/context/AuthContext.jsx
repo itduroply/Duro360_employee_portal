@@ -43,12 +43,15 @@ async function loadUser(authUser) {
     profileEmail: profile.email,
     mobile: profile.mobile_number,
     employeeId: profile.employee_id,
+    // Still on the common first password (Duro@123): ProtectedRoute shows only the
+    // "Set your password" screen until it is changed. Only the server can clear this flag.
+    mustChangePassword: Boolean(authUser.app_metadata?.must_change_password),
   };
 }
 
-// Calls the employee-login-otp Edge Function. The function is public, so there is no session to refresh.
-async function invokeLoginOtp(body) {
-  const { data, error } = await supabase.functions.invoke('employee-login-otp', { body });
+// Calls a login Edge Function and returns its answer, or throws its own error message.
+async function invokeFunction(name, body) {
+  const { data, error } = await supabase.functions.invoke(name, { body });
   if (error) {
     let message = error.message;
     try {
@@ -61,6 +64,14 @@ async function invokeLoginOtp(body) {
   }
   if (data?.error) throw new Error(data.error);
   return data;
+}
+
+// The employee-login-otp Edge Function. It is public, so there is no session to refresh.
+const invokeLoginOtp = (body) => invokeFunction('employee-login-otp', body);
+
+// The browser never reached Supabase Auth (network, VPN or firewall).
+function cannotReach(error) {
+  return error && (error.name === 'AuthRetryableFetchError' || error.status === 0);
 }
 
 export function AuthProvider({ children }) {
@@ -105,7 +116,8 @@ export function AuthProvider({ children }) {
     return () => subscription.subscription.unsubscribe();
   }, []);
 
-  // Employee login page (/login): the work email, then a 6-digit code mailed to it.
+  // OTP login (not shown on the login page for now; kept so it can come back):
+  // the work email, then a 6-digit code mailed to it.
   // The code is checked by the employee-login-otp Edge Function, which hands back a one-time
   // token; Supabase Auth turns that token into the session. Dealer accounts are refused here;
   // Dealers use the dealer-frontend app.
@@ -117,7 +129,7 @@ export function AuthProvider({ children }) {
     const { tokenHash } = await invokeLoginOtp({ action: 'verify', email: String(email).trim(), otp: String(otp).trim() });
     const { data, error } = await supabase.auth.verifyOtp({ token_hash: tokenHash, type: 'magiclink' });
     if (error || !data?.user) {
-      if (error && (error.name === 'AuthRetryableFetchError' || error.status === 0)) {
+      if (cannotReach(error)) {
         throw new Error(`Cannot reach the server (${error.message}). Check your internet, VPN or firewall.`);
       }
       throw new Error('We could not sign you in. Please ask for a new code.');
@@ -129,6 +141,37 @@ export function AuthProvider({ children }) {
     }
     setUser(loggedInUser);
     return loggedInUser;
+  }, []);
+
+  // Employee login page (/login), for now: work email + password. The work email is turned into
+  // the internal login address by the employee-login-email function; sign-in itself runs here.
+  const loginWithPassword = useCallback(async (email, password) => {
+    const { loginEmail } = await invokeFunction('employee-login-email', { email: String(email).trim() });
+    const { data, error } = await supabase.auth.signInWithPassword({ email: loginEmail, password: String(password) });
+    if (error || !data?.user) {
+      if (cannotReach(error)) throw new Error(`Cannot reach the server (${error.message}). Check your internet, VPN or firewall.`);
+      throw new Error('Email or password is not right.');
+    }
+    const loggedInUser = await loadUser(data.user);
+    if (loggedInUser.roles.includes('DEALER')) {
+      await supabase.auth.signOut();
+      throw new Error('This login is for Duroply employees only.');
+    }
+    setUser(loggedInUser);
+    return loggedInUser;
+  }, []);
+
+  // First login: replace the common password with the person's own. The server sets it and clears
+  // the must-change flag; signing in again with the new password gives a session that carries it.
+  const changePassword = useCallback(async (newPassword) => {
+    const { data: current } = await supabase.auth.getUser();
+    const loginEmail = current?.user?.email;
+    await invokeFunction('employee-change-password', { newPassword });
+    const { data, error } = await supabase.auth.signInWithPassword({ email: loginEmail, password: newPassword });
+    if (error || !data?.user) {
+      throw new Error('Your password was changed. Please log in again with the new password.');
+    }
+    setUser(await loadUser(data.user));
   }, []);
 
   // const logout = useCallback(async () => {
@@ -152,7 +195,7 @@ export function AuthProvider({ children }) {
 }, []);
 
   return (
-    <AuthContext.Provider value={{ user, isLoading, requestLoginOtp, verifyLoginOtp, logout }}>{children}</AuthContext.Provider>
+    <AuthContext.Provider value={{ user, isLoading, requestLoginOtp, verifyLoginOtp, loginWithPassword, changePassword, logout }}>{children}</AuthContext.Provider>
   );
 }
 

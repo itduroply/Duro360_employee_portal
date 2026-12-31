@@ -1,5 +1,5 @@
 
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { roleHome } from '../../routes/roleHome.js';
@@ -11,87 +11,34 @@ import growthLadder from '../../assets/login-growth-ladder.png';
 import plantTimeline from '../../assets/login-plant-timeline.png';
 import weAreA from '../../assets/login-we-are-a.png';
 
-const RESEND_SECONDS = 45;
-
 export default function EmployeeLogin() {
-  const { requestLoginOtp, verifyLoginOtp } = useAuth();
+  const { loginWithPassword } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
 
-  // Step 1: the work email. Step 2: the 6-digit code mailed to it.
-  const [step, setStep] = useState('email');
+  // Work email + password (for now; the OTP login is kept in AuthContext for later).
   const [email, setEmail] = useState('');
-  const [otp, setOtp] = useState('');
-  const [rememberMe, setRememberMe] = useState(false);
+  const [password, setPassword] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
-  const [infoMessage, setInfoMessage] = useState('');
-  const [resendIn, setResendIn] = useState(0);
-
-  useEffect(() => {
-    if (resendIn <= 0) return undefined;
-    const timer = setTimeout(() => setResendIn((n) => n - 1), 1000);
-    return () => clearTimeout(timer);
-  }, [resendIn]);
-
-  function sendCode(isResend) {
-    // Show the code screen straight away. The server stores the code before it
-    // tries to mail it, so a slow or failed mail send (for example an SMTP
-    // outage) must not trap the user on the email step: the code box still
-    // needs to appear so they can enter a code. verifyLoginOtp is the real
-    // gate — only a valid code gets anyone in.
-    setOtp('');
-    setResendIn(RESEND_SECONDS);
-    setStep('otp');
-    setInfoMessage(isResend ? 'A new code was sent. Please use the latest one.' : '');
-    // Fire and forget: do not block the UI on the mail round trip.
-    requestLoginOtp(email).catch(() => {
-      setInfoMessage('If the code does not arrive by email, please contact the admin — it may be a mail server issue.');
-    });
-  }
 
   async function handleSubmit(e) {
     e.preventDefault();
     setErrorMessage('');
-    setInfoMessage('');
-    setIsSubmitting(true);
-
-    try {
-      if (step === 'email') {
-        sendCode(false);
-      } else {
-        const loggedInUser = await verifyLoginOtp(email, otp);
-        const from = location.state?.from;
-        const redirectTo = from?.pathname ? `${from.pathname}${from.search || ''}` : roleHome(loggedInUser.roles);
-
-        navigate(redirectTo, { replace: true });
-      }
-    } catch (err) {
-      setErrorMessage(
-        err.message || 'Something went wrong. Please try again later.'
-      );
-    } finally {
-      setIsSubmitting(false);
+    if (!email.trim() || !password) {
+      setErrorMessage('Enter your email and password.');
+      return;
     }
-  }
-
-  async function handleResend() {
-    setErrorMessage('');
     setIsSubmitting(true);
     try {
-      sendCode(true);
+      const loggedInUser = await loginWithPassword(email, password);
+      const from = location.state?.from;
+      const redirectTo = from?.pathname ? `${from.pathname}${from.search || ''}` : roleHome(loggedInUser.roles);
+      navigate(redirectTo, { replace: true });
     } catch (err) {
       setErrorMessage(err.message || 'Something went wrong. Please try again later.');
-    } finally {
       setIsSubmitting(false);
     }
-  }
-
-  function handleChangeEmail() {
-    setStep('email');
-    setOtp('');
-    setErrorMessage('');
-    setInfoMessage('');
   }
 
   return (
@@ -172,25 +119,18 @@ export default function EmployeeLogin() {
                 </p>
                 <h2 className="mt-4 text-xl font-semibold text-gray-800">Employee Login</h2>
                 <p className="mt-1 text-sm text-[#8F7D5A]">
-                  Enter your registered email to receive a verification code.
+                  Sign in with your work email and password.
                 </p>
               </div>
 
               <LoginForm
-                step={step}
                 email={email}
                 setEmail={setEmail}
-                otp={otp}
-                setOtp={setOtp}
-                rememberMe={rememberMe}
-                setRememberMe={setRememberMe}
+                password={password}
+                setPassword={setPassword}
                 errorMessage={errorMessage}
-                infoMessage={infoMessage}
                 isSubmitting={isSubmitting}
                 onSubmit={handleSubmit}
-                onResend={handleResend}
-                onChangeEmail={handleChangeEmail}
-                resendIn={resendIn}
               />
             </div>
 

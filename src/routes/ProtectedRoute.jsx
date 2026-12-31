@@ -24,6 +24,10 @@ export default function ProtectedRoute({ children, allowedRoles }) {
     return <Navigate to="/login" state={{ from: location }} replace />;
   }
 
+  // For now everyone logs in with the common password (Duro@123) and is NOT made to change it.
+  // To turn the forced change back on, show <SetPasswordPage /> here when user.mustChangePassword
+  // is true (the flag is still set on every Employee login).
+
   // While an Admin/Super Admin is running the Simulator, /dashboard is
   // deliberately reached with the REAL user's own role (Admin/Super Admin),
   // not the simulated Dealer/Vendor's — SimulatorContext swaps only the
