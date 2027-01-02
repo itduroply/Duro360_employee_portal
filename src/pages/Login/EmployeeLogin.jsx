@@ -17,7 +17,7 @@ export default function EmployeeLogin() {
   const location = useLocation();
 
   // Work email + password (for now; the OTP login is kept in AuthContext for later).
-  const [email, setEmail] = useState('');
+  const [email, setEmail] = useState('') ;
   const [password, setPassword] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');

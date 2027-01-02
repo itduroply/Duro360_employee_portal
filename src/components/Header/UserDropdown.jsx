@@ -95,9 +95,11 @@ export default function UserDropdown({ user, onLogout }) {
         >
           <div className="px-1 pb-3">
             <span className="block text-theme-sm font-medium text-gray-700">{user?.name}</span>
-            {!isAdmin && (user?.dealerCode || user?.email) && (
+            {/* user.email is the Supabase login address; for an Employee that is the internal
+                e1024@employees.duroply.local, so show the work email from the profile instead. */}
+            {!isAdmin && (user?.dealerCode || user?.profileEmail) && (
               <span className="mt-0.5 block text-theme-xs text-gray-500">
-                {user.dealerCode ? `Dealer Code ${user.dealerCode}` : user.email}
+                {user.dealerCode ? `Dealer Code ${user.dealerCode}` : user.profileEmail}
               </span>
             )}
             <span className="mt-2 inline-flex rounded-full bg-brand-50 px-2.5 py-0.5 text-theme-xs font-medium text-brand-500">
